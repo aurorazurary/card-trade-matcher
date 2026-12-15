@@ -36,7 +36,7 @@ var TEXT = {
   restAsk: "备份里有 {b} 种卡，会替换现在的 {a} 种。", replace: "替换", cancel: "取消", restored: "已恢复",
   shipTitle: "主播全部发货了？", shipWhat: "把全部 {n} 张寄存改成发出，之后不再拿来交换。", shipBtn: "全部改成发出", shipped: "已全部改成发出",
   noSave: "浏览器不允许保存，关闭前请复制备份码。", corrupt: "保存的数据无法读取，已保留副本，请用备份码恢复。",
-  pick: "点图片选出这次要换的卡，再生成换卡单。", picked: "你给 {a} 张，换到 {b} 张", uneven: "两边数量不同",
+  pick: "点图片选出这次要换的卡，再生成换卡单。", picked: "你给 {a} 张，换到 {b} 张", uneven: "提醒：两边不对等。你给 {a}，换到 {b}。双方都同意就可以换。", nothing: "0 张",
   myNick: "我的昵称", theirNick: "对方昵称", make: "生成换卡单", pickFirst: "请先选卡",
   deal: "换卡单", deals: "我的换卡单", dealNo: "换卡单 {id}", me: "我", from: "{a} 想和你换卡",
   iGive: "我给出（{n}）", iGet: "我换到（{n}）",

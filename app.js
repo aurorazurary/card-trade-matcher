@@ -199,11 +199,22 @@ function comparison(them) {
   return h + '<p class="note"><b>' + (parts.length ? t("even", { s: parts.join(" · ") }) : t("noEven")) + "</b></p>" +
     '<div class="two">' + half("youGet", m.get, "noGet", "get") + half("youGive", m.give, "noGive", "give") + "</div>" +
     (m.get.length || m.give.length ? '<section class="panel" id="maker"><h3>' + t("deal") + '</h3><p class="muted">' + t("pick") + '</p><div class="two"><label>' + t("myNick") + '<input id="mynick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' +
-      t("theirNick") + '<input id="partner" maxlength="30" value="' + esc(partner) + '"></label></div><p id="picked">' + pickedText() + '</p><div><button class="btn" data-act="make">' + t("make") + "</button></div></section>" : "");
+      t("theirNick") + '<input id="partner" maxlength="30" value="' + esc(partner) + '"></label></div><div id="picked">' + pickedText() + '</div><div><button class="btn" data-act="make">' + t("make") + "</button></div></section>" : "");
+}
+// A reminder only, when the two sides differ in number or rarity; people decide for themselves
+function uneven(give, get) {
+  function side(l) {
+    return ["top", "rare", "common"].map(function (k) {
+      var n = l.filter(function (i) { return L.TIER[CARDS[i].g] === k; }).length;
+      return n ? t(k) + " " + n + " 张" : "";
+    }).filter(Boolean).join("、") || t("nothing");
+  }
+  var a = side(give), b = side(get);
+  return a === b ? "" : '<p class="note warn">' + t("uneven", { a: a, b: b }) + "</p>";
 }
 function pickedText() {
   var a = pick.give.length, b = pick.get.length;
-  return a + b ? "<b>" + t("picked", { a: a, b: b }) + "</b>" + (a !== b ? ' <span class="muted">· ' + t("uneven") + "</span>" : "") : "";
+  return a + b ? "<b>" + t("picked", { a: a, b: b }) + "</b>" + uneven(pick.give, pick.get) : "";
 }
 
 // ---- 换卡单. A saved one is { code, mine: I made it, done: my cards were updated, off: taken back, out: received cards put in 发出, date }
@@ -227,7 +238,7 @@ function dealView() {
     (p.done ? '<p class="note"><b>✓ ' + t("applied") + '</b></p><p class="muted">' + t("takeBackWhat") + '</p><div><button class="btn alt" data-act="takeback">' + t("takeBack") + "</button></div>" :
       p.off ? '<p class="note"><span><b>' + t("off") + "</b><br>" + t("offWhat") + "</span></p>" :
       lack.length ? '<p class="note warn"><span><b>' + t("invalid") + "</b><br>" + esc(t("invalidWhy", { c: names(lack) })) + "</span></p>" :
-      '<p class="note"><b>✓ ' + t("valid") + "</b></p>" + (clash.length ? '<p class="note warn">' + esc(t("clash", { c: names(clash) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "") +
+      '<p class="note"><b>✓ ' + t("valid") + "</b></p>" + uneven(x.give, x.get) + (clash.length ? '<p class="note warn">' + esc(t("clash", { c: names(clash) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "") +
       "<p>" + t(p.mine ? "sendIt" : "agree") + "</p>") +
     '<div class="row">' + (p.mine && !p.done && !p.off && !lack.length ? '<button class="btn" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done || lack.length ? "" : '<button class="btn' + (p.mine || p.off ? " alt" : "") + '" data-act="applydeal">' + t(p.off ? "again" : "apply") + "</button>") + "</div>" +
     (p.done || p.off || lack.length ? "" : '<p class="muted">' + t("applyWhat") + '</p><p class="note">' + t("easy") + "</p>") +
