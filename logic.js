@@ -63,9 +63,37 @@ var Logic = (function () {
     var v = u.body.split("").map(function (c) { return B64.indexOf(c); });
     return { in: v.slice(0, n), out: v.slice(n), nick: u.nick, streamer: u.streamer };
   }
+  // 换卡单: a 4-character id, then for each card 0 = not in it, 1 = maker gives, 2 = maker gets
+  function dealCode(give, get, n, id, maker, partner) {
+    var v = [], body = id, i;
+    for (i = 0; i < n; i++) v.push(give.indexOf(i) >= 0 ? 1 : get.indexOf(i) >= 0 ? 2 : 0);
+    for (i = 0; i < n; i += 3) body += B64[v[i] * 16 + (v[i + 1] || 0) * 4 + (v[i + 2] || 0)];
+    return seal("X", body, maker, partner);
+  }
+  function readDeal(code, n) {
+    var u = unseal("X", code, 4 + Math.ceil(n / 3)), give = [], get = [];
+    if (!u) return null;
+    for (var i = 0; i < n; i++) {
+      var v = (B64.indexOf(u.body[4 + Math.floor(i / 3)]) >> (4 - (i % 3) * 2)) & 3;
+      if (v === 3) return null;
+      if (v === 1) give.push(i); else if (v === 2) get.push(i);
+    }
+    return give.length + get.length ? { id: u.body.slice(0, 4), give: give, get: get, maker: u.nick, partner: u.streamer } : null;
+  }
+  function newId() {
+    var s = "";
+    for (var i = 0; i < 4; i++) s += "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)];
+    return s;
+  }
+  // Swapped cards stay with the streamer, so only the 寄存 counts change.
+  function applyDeal(own, give, get) {
+    var lack = give.filter(function (i) { return own.in[i] < 1; });
+    if (lack.length) return { lack: lack };
+    return { in: own.in.map(function (v, i) { return Math.min(MAX, v - (give.indexOf(i) >= 0 ? 1 : 0) + (get.indexOf(i) >= 0 ? 1 : 0)); }) };
+  }
   // Accepts a whole link, a message containing one, or a bare code
   function findCode(text) {
-    var m = String(text).match(/[TB]1\.[A-Za-z0-9_-]+\.[^.\s#]*\.[^.\s#]*\.[A-Za-z0-9_-]{2}/);
+    var m = String(text).match(/[TBX]1\.[A-Za-z0-9_-]+\.[^.\s#]*\.[^.\s#]*\.[A-Za-z0-9_-]{2}/);
     return m ? m[0] : null;
   }
 
@@ -140,6 +168,6 @@ var Logic = (function () {
   }
 
   return { MAX: MAX, TIER: TIER, missing: missing, spare: spare, summary: summary, tradeCode: tradeCode, readTrade: readTrade,
-    backupCode: backupCode, readBackup: readBackup, findCode: findCode, match: match, evenSwaps: evenSwaps, search: search };
+    backupCode: backupCode, readBackup: readBackup, dealCode: dealCode, readDeal: readDeal, newId: newId, applyDeal: applyDeal, findCode: findCode, match: match, evenSwaps: evenSwaps, search: search };
 })();
 if (typeof module !== "undefined") module.exports = Logic;

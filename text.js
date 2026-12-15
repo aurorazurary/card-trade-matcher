@@ -11,7 +11,7 @@ var TEXT = {
   moveOne: "一张 寄存 → 发出", canTrade: "可换 {n} 张", noTrade: "没有可换的",
   guess: "图案难以辨认，名字是猜测。", unknown: "图案无法辨认，按外观命名。",
   pasteTitle: "打开对方的换卡链接", pastePh: "把对方的链接或消息粘贴到这里", compare: "开始配对",
-  badLink: "链接不完整或不是换卡链接，请对方重新复制。", isBackup: "这是备份码，不是换卡链接。请到「分享与备份」恢复。",
+  badLink: "链接不完整或无法识别，请对方重新复制。", isBackup: "这是备份码，不是换卡链接。请到「分享与备份」恢复。",
   saved: "看过的人", someone: "对方", remove: "删除", removed: "已删除", openedOn: "{d} 打开的链接",
   emptyMine: "这个浏览器里还没有你的卡，无法配对。请先添加卡片；如果存在别的浏览器里，请用备份码恢复。",
   addCards: "添加卡片", restoreGo: "恢复备份",
@@ -19,7 +19,7 @@ var TEXT = {
   even: "同卡位一换一：{s}", noEven: "没有同卡位的一换一。",
   diffStreamer: "主播不同：你的是「{a}」，对方是「{b}」。寄存的卡可能无法交换。",
   snapshot: "根据对方链接里的数据配对。如果之后换过卡，请对方发新链接。",
-  copyMsg: "复制换卡消息", theirSpare: "对方全部可换（{n}）",
+  theirSpare: "对方全部可换（{n}）",
   nick: "昵称", streamer: "寄存在哪个主播", optional: "可不填。两项都会显示在换卡链接里。",
   linkTitle: "你的换卡链接", linkWhat: "只显示你缺的卡和可换的寄存重复卡，不显示数量和存放位置。卡片变动后请重新发送。",
   copyLink: "复制换卡链接", copied: "已复制", copyFail: "复制失败，请手动选中复制。", localOnly: "这是本机版本，链接只能在这台电脑上打开。",
@@ -30,7 +30,18 @@ var TEXT = {
   restAsk: "备份里有 {b} 种卡，会替换现在的 {a} 种。", replace: "替换", cancel: "取消", restored: "已恢复",
   shipTitle: "主播全部发货了？", shipWhat: "把全部 {n} 张寄存改成发出，之后不再拿来交换。", shipBtn: "全部改成发出", shipped: "已全部改成发出",
   noSave: "浏览器不允许保存，关闭前请复制备份码。", corrupt: "保存的数据无法读取，已保留副本，请用备份码恢复。",
-  msg: "你好！可以换卡：\n我想要：{g}\n我可以给：{v}",
+  pick: "点图片选出这次要换的卡，再生成换卡单。", picked: "你给 {a} 张，换到 {b} 张", uneven: "两边数量不同",
+  myNick: "我的昵称", theirNick: "对方昵称", make: "生成换卡单", pickFirst: "请先选卡",
+  deal: "换卡单", deals: "我的换卡单", dealNo: "换卡单 {id}", me: "我", from: "{a} 想和你换卡",
+  iGive: "我给出（{n}）", iGet: "我换到（{n}）",
+  sendIt: "把链接发给对方。双方同意后，各自打开换卡单，点「更新我的卡」。", sendCopy: "复制换卡单链接",
+  agree: "同意的话告诉对方和主播，再点「更新我的卡」。", apply: "更新我的卡", applyWhat: "给出的卡从寄存减一张，换到的卡在寄存加一张。只会更新一次。",
+  applied: "你的卡已更新", waiting: "还没更新", doneOn: "已更新", lack: "你的寄存里没有：{c}。请检查卡片数量，没有改动任何数据。",
+  last: "注意：{c} 是你的最后一张。", already: "注意：你已经有 {c}。",
+  flip: "这张单是我发起的", flipBack: "这张单是对方发起的",
+  picture: "保存图片", hold: "长按图片保存，或点下载。", download: "下载图片", noPicture: "图片生成失败，请用复制文字。",
+  forStreamer: "复制给主播的消息", streamerMsg: "换卡单 {id}\n{a} 给 {b}：{x}\n{b} 给 {a}：{y}\n双方已同意，麻烦主播帮忙换一下，谢谢！",
+  dealMsg: "{a} 想和你换卡，点开看看：\n{l}",
   skip: "跳过", back: "上一步", next: "下一步", start: "开始", done: "开始使用"
 };
 
@@ -42,6 +53,6 @@ var GUIDE = [
   { tab: "cards", at: ".card .pic", title: "点错了？点图片", text: "点开图片可以减少数量，也可以把一张寄存改成发出。" },
   { tab: "cards", at: ".tools", title: "快速找卡", text: "可以搜卡名、拼音或编号，打错字或只打一半也能找到。下面可以按卡位或「缺少」「可换」筛选。" },
   { tab: "share", at: "#linkbox", title: "把链接发给别人", text: "加好卡后，在这里复制你的换卡链接，发到群里或发给朋友。" },
-  { tab: "match", at: "#pastebox", title: "看看能换什么", text: "点开别人的链接会自动配对，也可以把链接粘贴到这里。" },
+  { tab: "match", at: "#pastebox", title: "看看能换什么", text: "点开别人的链接会自动配对，也可以粘贴到这里。选好要换的卡，就能生成换卡单发给对方。" },
   { tab: "share", at: "#backbox", title: "记得备份", text: "卡片只存在这个浏览器里。复制备份码发给自己，换手机或清了缓存也能恢复。" }
 ];
