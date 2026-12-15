@@ -9,7 +9,7 @@ function ones() { return CARDS.map(function () { return 1; }); }
 function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
 var corrupt = false, saveFailed = false;
 function load() {
-  var d = { have: zeros(), keep: ones(), nick: "", streamer: "", people: [], deals: [], used: [], backup: "", guided: false };
+  var d = { have: zeros(), keep: ones(), nick: "", streamer: "", people: [], deals: [], used: [], old: [], backup: "", guided: false };
   var raw = null;
   // the old version's data is only read, never changed, so it stays as a spare copy
   try { raw = localStorage.getItem(KEY) || localStorage.getItem(OLD); } catch (e) { saveFailed = true; }
@@ -25,6 +25,10 @@ function load() {
     if (Array.isArray(s.deals)) d.deals = s.deals.filter(function (p) { return p && L.readDeal(p.code, N); });
     // ids of every 换卡单 already counted, kept even if it's removed from the list, so its link can't count twice
     d.used = Array.isArray(s.used) ? s.used.filter(function (x) { return typeof x === "string"; }) : d.deals.filter(function (p) { return p.done; }).map(function (p) { return idOf(p.code); });
+    // copies from before each reset or restore, newest first
+    if (Array.isArray(s.old)) d.old = s.old.filter(function (o) {
+      return o && Number.isFinite(o.at) && [o.have, o.keep].every(function (l) { return Array.isArray(l) && l.length === N && l.every(function (v) { return count(v) === v; }); });
+    });
   } catch (e) {
     corrupt = true;
     try { localStorage.setItem(KEY + "-damaged", raw); } catch (e2) { /* nothing more to do */ }
@@ -43,9 +47,10 @@ function fresh() { if (!saveFailed) S = load(); }
 function alone(work) {
   if (navigator.locks) navigator.locks.request(KEY, work); else work();
 }
-function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
 
-var tab = "cards", query = "", rarity = "all", status = "all";
+
+var tab = "cards", query = "", typed = "", // what is being searched, and what is in the box
+   rarity = "all", status = "all";
 var deal = null, pick = { give: [], get: [] }, partner = ""; // 换卡单 being viewed or made
 var fill = null; // another person's cards being tapped in: { nick, state, mode: 2 spare / 1 needs, all, old }
 var current = null, linkError = "", pending = null, draft = { paste: "", restore: "" };
@@ -65,20 +70,13 @@ function kinds(o) { return o.have.filter(Boolean).length; }
 function tag(c) { return '<span class="tag ' + L.TIER[c.g] + '">' + t(L.TIER[c.g]) + "</span>"; }
 
 var toastTimer;
-function toast(text, undo, ms) {
+function toast(text, ms) {
   var el = $("#toast");
-  el.innerHTML = "<span>" + esc(text) + "</span>" + (undo ? "<button>" + t("undo") + "</button>" : "");
-  var after = stored();
-  if (undo) el.querySelector("button").onclick = function () {
-    alone(function () {
-      if (stored() !== after) { fresh(); refresh(); toast(t("cantUndo")); return; } // never undo over a newer change
-      undo(); save(); refresh(); toast(t("undone"));
-    });
-  };
-  ($("#sheet").open ? $("#sheet") : document.body).appendChild(el); // stays visible above an open card
+  el.textContent = text;
+  ($("#sheet").open ? $("#sheet") : document.body).appendChild(el); // stays visible above an open box
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { el.classList.remove("show"); }, ms || (undo ? 6000 : 2500));
+  toastTimer = setTimeout(function () { el.classList.remove("show"); }, ms || 2000);
 }
 function copy(text, done) {
   function fallback() {
@@ -93,11 +91,10 @@ function copy(text, done) {
 }
 function change(i, by) {
   fresh();
-  var before = S.have[i], keep = S.keep[i], v = count(Math.max(0, before + by));
+  var before = S.have[i], v = count(Math.max(0, before + by));
   if (v === before) return;
   if (!before) S.keep[i] = 1;
   S.have[i] = v; save(); refresh();
-  toast(t("added", { c: name(CARDS[i]), v: v }), function () { S.have[i] = before; S.keep[i] = keep; });
 }
 function changeTrade(i, by) { // how many of this card can be traded, up to all of them
   fresh();
@@ -124,7 +121,7 @@ function zoomTip() { // shown once, ever
     if (localStorage.getItem(KEY + "-zoomtip")) return;
     localStorage.setItem(KEY + "-zoomtip", "1");
   } catch (e) { return; }
-  toast(t("zoomTip"), null, 4000);
+  toast(t("zoomTip"), 4000);
 }
 function applyCols() {
   var g = $("#grid");
@@ -163,15 +160,24 @@ function progressHtml() {
   return '<div class="progress"><b>' + h + "</b><span>" + t("collected", { n: N }) + '</span><span class="muted">' + t("missN", { n: N - h }) + " · " + t("spareN", { n: sp }) +
     '</span>' + (h ? '<button class="quiet" data-act="reset">' + t("reset") + "</button>" : "") + '</div><div class="meter"><i style="width:' + (h / N * 100) + '%"></i></div>';
 }
-function chips(group, list, cur) {
-  return '<div class="chips">' + list.map(function (k) {
-    return '<button data-' + group + '="' + k + '" aria-pressed="' + (k === cur) + '">' + t(k) + "</button>";
+// one line: tap a word to filter, tap it again to stop
+function filters() {
+  return '<div class="chips" id="filters">' + [["all"], ["top", "rarity"], ["rare", "rarity"], ["common", "rarity"], ["owned", "status"], ["missing", "status"], ["spare", "status"]].map(function (f) {
+    var on = f[1] ? (f[1] === "rarity" ? rarity : status) === f[0] : rarity === "all" && status === "all";
+    return '<button data-' + (f[1] || "rarity") + '="' + f[0] + '" aria-pressed="' + on + '">' + t(f[0]) + "</button>";
   }).join("") + "</div>";
 }
+function showGrid() {
+  $("#grid").innerHTML = gridHtml();
+  $("#grid").classList.toggle("searching", !!query.trim()); // room to scroll the search bar to the top
+}
+function searchUp() { // put the search bar at the top, so the first cards stay above the keyboard
+  var el = $(".tools"), y = el && $("#grid") && $("#grid").getBoundingClientRect().top + scrollY - el.offsetHeight - 14;
+  if (el && scrollY !== y) scrollTo(0, Math.max(0, y));
+}
 function cardsView() {
-  return '<div class="stack"><section class="stack" id="progress" style="gap:8px">' + progressHtml() + "</section>" +
-    '<div class="tools"><input type="search" id="q" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(query) + '" autocomplete="off">' +
-    chips("rarity", ["all", "top", "rare", "common"], rarity) + chips("status", ["all", "owned", "missing", "spare"], status) + "</div>" +
+  return '<div class="stack"><section class="stack" id="progress" style="gap:2px">' + progressHtml() + "</section>" +
+    '<div class="tools"><input type="search" id="q" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(typed) + '" autocomplete="off" enterkeyhint="search">' + filters() + "</div>" +
     '<div class="grid" id="grid">' + gridHtml() + "</div></div>";
 }
 // Updates cards in place, so the page doesn't jump while tapping through 50 of them
@@ -411,14 +417,27 @@ function shareView() {
     '</textarea><div><button class="btn" data-act="copyback">' + t("copyBack") + "</button></div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
     (pending ? '<p class="note middle">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row middle"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
-      : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section></div></div>";
+      : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section>" +
+    (S.old.length ? '<section class="panel"><h2>' + t("oldTitle") + "</h2>" + S.old.map(function (o) {
+      return '<div class="row" style="justify-content:space-between"><span>' + when(o.at) + ' <span class="muted">· ' + t("kinds", { n: kinds(o) }) + '</span></span><button class="btn alt" data-old="' + o.at + '">' + t("restore") + "</button></div>";
+    }).join("") + "</section>" : "") + "</div></div>";
+}
+function setAside() { // keep a copy of the cards before they are all replaced
+  if (!kinds(S)) return;
+  S.old = S.old.filter(function (o) { return o.have + "" !== S.have + "" || o.keep + "" !== S.keep + ""; });
+  S.old.unshift({ at: Date.now(), have: S.have.slice(), keep: S.keep.slice() });
+  S.old = S.old.slice(0, 10);
+}
+function when(at) {
+  var d = new Date(at);
+  return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
 function applyBackup(b) {
   fresh();
-  var old = { have: S.have, keep: S.keep, nick: S.nick, streamer: S.streamer, backup: S.backup };
+  setAside();
   S.have = b.have; S.keep = b.keep; S.nick = b.nick || S.nick; S.streamer = b.streamer || S.streamer; S.backup = backup();
   pending = null; draft.restore = ""; save(); render();
-  toast(t("restored"), function () { Object.assign(S, old); });
+  toast(t("restored"));
 }
 
 // ---- page
@@ -433,13 +452,13 @@ function render() {
   applyCols();
   if (tab === "cards" && S.guided && !$("#guide").open) zoomTip();
 }
-function go(k) { tab = k; linkError = ""; pending = null; deal = null; render(); scrollTo(0, 0); }
+function go(k) { tab = k; query = typed = ""; linkError = ""; pending = null; deal = null; render(); scrollTo(0, 0); }
 
 // ---- 使用说明: walks through the real page, circling one thing at a time
 var step = 0, before = null;
 function startGuide() {
-  before = { tab: tab, query: query, rarity: rarity, status: status, cols: cols, y: scrollY };
-  query = ""; rarity = status = "all"; cols = Math.min(cols, tiny() ? 3 : cols); // so there is always a card to point at
+  before = { tab: tab, rarity: rarity, status: status, cols: cols, y: scrollY };
+  query = typed = ""; rarity = status = "all"; cols = Math.min(cols, tiny() ? 3 : cols); // so there is always a card to point at
   render();
   showStep(0);
 }
@@ -474,7 +493,7 @@ addEventListener("resize", function () { applyCols(); placeGuide(); });
 addEventListener("scroll", placeGuide, { passive: true });
 $("#guide").addEventListener("close", function () { // finished, skipped or Esc: back to where they were
   S.guided = true; save();
-  tab = before.tab; query = before.query; rarity = before.rarity; status = before.status; cols = before.cols;
+  tab = before.tab; rarity = before.rarity; status = before.status; cols = before.cols;
   render(); scrollTo(0, before.y);
 });
 
@@ -483,14 +502,13 @@ var acts = {
   next: function () { if (step < GUIDE.length - 1) showStep(step + 1); else $("#guide").close(); },
   back: function () { showStep(step - 1); },
   skip: function () { $("#guide").close(); },
-  reset: function () { bigSheet(t("reset"), "<h2>" + t("resetAsk") + '</h2><div class="row"><button class="btn" data-act="wipe">' + t("reset") + '</button><button class="btn alt" data-act="close">' + t("cancel") + "</button></div>"); },
+  reset: function () { bigSheet(t("reset"), "<h2>" + t("resetAsk") + '</h2><p class="muted">' + t("resetSafe") + '</p><div class="row"><button class="btn" data-act="wipe">' + t("reset") + '</button><button class="btn alt" data-act="close">' + t("cancel") + "</button></div>"); },
   wipe: function () { // cards only; nicknames, people and 换卡单 stay
     $("#sheet").close();
     alone(function () {
       fresh();
-      var a = S.have, b = S.keep;
+      setAside();
       S.have = zeros(); S.keep = ones(); save(); render();
-      toast(t("wiped"), function () { S.have = a; S.keep = b; });
     });
   },
   close: function () { $("#sheet").close(); },
@@ -535,7 +553,6 @@ var acts = {
       save();
       if (saveFailed) { S.have = a; S.keep = k; p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
       render();
-      toast(t("applied"), function () { S.have = a; S.keep = k; S.used = S.used.filter(function (u) { return u !== x.id; }); if (saved(code)) { saved(code).done = false; saved(code).off = off; } });
     });
   },
   // The trade fell through after updating: reverse just this one, in one step like the update itself
@@ -553,7 +570,6 @@ var acts = {
       put(r.have, false, used.filter(function (u) { return u !== x.id; })); save();
       if (saveFailed) { put(a, true, used); render(); toast(t("notSaved")); return; }
       render();
-      toast(t("off"), function () { put(a, true, used); });
     });
   },
   flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); render(); },
@@ -591,9 +607,11 @@ document.addEventListener("click", function (e) {
   else if (d.trade) changeTrade(+$("#sheet").dataset.i, +d.trade);
   else if (d.open) sheet(+d.open);
   else if (d.rarity || d.status) {
-    if (d.rarity) rarity = d.rarity; else status = d.status;
-    b.parentNode.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b); });
-    $("#grid").innerHTML = gridHtml();
+    if (d.rarity === "all") rarity = status = "all";
+    else if (d.rarity) rarity = rarity === d.rarity ? "all" : d.rarity;
+    else status = status === d.status ? "all" : d.status;
+    query = typed;
+    $("#filters").outerHTML = filters(); showGrid();
   }
   else if (d.mode) { fill.mode = +d.mode; render(); }
   else if (d.fill) {
@@ -608,22 +626,39 @@ document.addEventListener("click", function (e) {
   }
   else if (d.deal) openDeal(S.deals[+d.deal].code);
   else if (d.dropdeal) {
-    var all = S.deals.slice(), gone = S.deals.splice(+d.dropdeal, 1)[0];
+    var gone = S.deals.splice(+d.dropdeal, 1)[0];
     if (gone.code === deal) deal = null;
     save(); render();
-    toast(t("removed"), function () { S.deals = all; });
   }
+  else if (d.old) alone(function () {
+    fresh();
+    var o = S.old.filter(function (x) { return x.at === +d.old; })[0];
+    if (!o) { render(); return; }
+    setAside();
+    S.have = o.have.slice(); S.keep = o.keep.slice(); save(); render(); toast(t("restored"));
+  });
   else if (d.person) openTrade(S.people[+d.person].code);
   else if (d.drop) {
-    var old = S.people.slice();
     if (S.people[+d.drop].code === current) current = null;
     S.people.splice(+d.drop, 1); save(); render();
-    toast(t("removed"), function () { S.people = old; });
   }
+});
+document.addEventListener("click", function (e) { // tapping the search bar always starts a new search
+  if (e.target.id === "q") { e.target.value = query = typed = ""; showGrid(); searchUp(); }
+  else if (e.target.id === "fillq") { e.target.value = fill.q = ""; $("#fillgrid").innerHTML = fillGrid(); }
+});
+document.addEventListener("keydown", function (e) { // enter empties the bar but keeps the results (not while picking Chinese characters)
+  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+  if (e.target.id === "q" || e.target.id === "fillq") { e.preventDefault(); e.target.value = ""; if (e.target.id === "q") typed = ""; }
+});
+// tapping − / + or a card leaves the keyboard open
+document.addEventListener("mousedown", function (e) {
+  var el = document.activeElement;
+  if (el && (el.id === "q" || el.id === "fillq") && e.target.closest(".card button, [data-fill]")) e.preventDefault();
 });
 document.addEventListener("input", function (e) {
   var id = e.target.id;
-  if (id === "q") { query = e.target.value; $("#grid").innerHTML = gridHtml(); }
+  if (id === "q") { query = typed = e.target.value; showGrid(); searchUp(); }
   else if (id === "fillnick") fill.nick = e.target.value;
   else if (id === "fillq") { fill.q = e.target.value; $("#fillgrid").innerHTML = fillGrid(); }
   else if (id === "paste" || id === "restore") draft[id] = e.target.value;

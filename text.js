@@ -4,9 +4,9 @@ var TEXT = {
   collected: "/ {n}", spareN: "可换 {n}", missN: "缺 {n}",
   search: "搜索", all: "全部", top: "高卡位", rare: "中卡位", common: "普卡",
   owned: "已有", missing: "缺少", spare: "可换", none: "没找到",
-  zoomTip: "两指捏合可以缩放", reset: "清空", resetAsk: "清空全部数量？", wiped: "已清空",
-  edit: "修改", forTrade: "用于交换", added: "{c} {v}",
-  undo: "撤销", undone: "已撤销", cantUndo: "不能撤销了", close: "关闭", cancel: "取消", remove: "删除", removed: "已删除",
+  zoomTip: "两指捏合可以缩放", reset: "清空", resetAsk: "清空全部数量？", resetSafe: "可以在「分享与备份」找回", oldTitle: "清空前的记录", kinds: "{n} 种",
+  edit: "修改", forTrade: "用于交换",
+  close: "关闭", cancel: "取消", remove: "删除",
 
   pasteTitle: "粘贴链接", compare: "打开", badLink: "链接不完整", isBackup: "这是备份码",
   fillStart: "帮对方填", fillSpare: "对方有多的", fillNeed: "对方缺的", onlyMine: "只看有关的", showAll: "显示全部", fillDone: "配对", fillEdit: "修改", fillNone: "还没选卡",
