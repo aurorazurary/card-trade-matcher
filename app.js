@@ -78,7 +78,7 @@ function cardHtml(c) {
   var i = c.n - 1, a = S.in[i], b = S.out[i], sp = L.spare(a, b);
   return '<article class="card' + (a + b ? "" : " none") + '" data-i="' + i + '"><button class="pic" data-open="' + i + '" aria-label="' + esc(name(c)) + '">' +
     '<img src="' + pic(c) + '" alt="" loading="lazy">' + (c.g !== "error" ? tag(c) : "") + (sp ? '<span class="tag spare">' + t("canTrade", { n: sp }) + "</span>" : "") + "</button>" +
-    '<div class="name">' + esc(name(c)) + "<small>" + c.n + " 号</small></div>" +
+    '<div class="name">' + esc(name(c)) + "</div>" +
     '<div class="counts"><button data-add="in" class="' + (a ? "on" : "") + '">寄存 <b>' + a + '</b></button>' +
     '<button data-add="out" class="out' + (b ? " on" : "") + '">发出 <b>' + b + "</b></button></div></article>";
 }
@@ -157,7 +157,7 @@ function mini(list) {
   var order = { top: 0, rare: 1, common: 2 };
   return '<div class="mini">' + list.slice().sort(function (a, b) { return order[L.TIER[CARDS[a].g]] - order[L.TIER[CARDS[b].g]] || a - b; }).map(function (i) {
     var c = CARDS[i];
-    return '<button data-open="' + i + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + (c.g !== "error" ? tag(c) + " " : "") + esc(name(c)) + "</button>";
+    return '<button data-open="' + i + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + tag(c) + "<span>" + esc(name(c)) + "</span></button>";
   }).join("") + "</div>";
 }
 function half(title, list, none) {

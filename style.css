@@ -46,8 +46,7 @@ textarea[readonly] { font-size: .85rem; }
 .card .pic { display: block; padding: 0; width: 100%; position: relative; border-radius: 9px; }
 .card img { display: block; width: 100%; aspect-ratio: 300/408; border-radius: 9px; background: #e7f3ee; }
 .card.none img { opacity: .42; filter: saturate(.5); }
-.card .name { font-size: .88rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; flex: 1; }
-.card .name small { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; }
+.card .name { font-size: .88rem; font-weight: 600; line-height: 1.25; flex: 1; text-align: center; white-space: nowrap; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: .76rem; font-weight: 600; background: var(--mint-50); color: var(--teal-950); }
 .tag.rare { background: var(--rare); color: var(--rare-ink); }
 .tag.top { background: var(--top); color: var(--top-ink); }
@@ -72,9 +71,9 @@ textarea[readonly] { font-size: .85rem; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 label { display: grid; gap: 4px; font-weight: 600; font-size: .92rem; }
 label input { font-weight: 400; font-size: 1rem; }
-.mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
-.mini button { padding: 0; text-align: left; font-size: .8rem; line-height: 1.25; overflow-wrap: anywhere; align-self: start; }
-.mini img { width: 100%; aspect-ratio: 300/408; border-radius: 8px; display: block; margin-bottom: 4px; }
+.mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px 8px; }
+.mini button { padding: 0; display: grid; justify-items: center; gap: 3px; font-size: .8rem; line-height: 1.25; white-space: nowrap; align-self: start; min-width: 0; }
+.mini img { width: 100%; aspect-ratio: 300/408; border-radius: 8px; display: block; }
 .empty { padding: 36px 12px; text-align: center; color: var(--muted); grid-column: 1/-1; }
 
 dialog { border: 0; border-radius: 20px; padding: 18px; width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); color: inherit; box-shadow: 0 20px 60px rgba(7, 49, 48, .35); }
