@@ -36,8 +36,9 @@ var Logic = (function () {
   }
 
   // Trade code: only "needs / has spare / neither" for each card, 3 cards per character
-  function tradeCode(own, nick, streamer) {
-    var s = summary(own), body = "";
+  function tradeCode(own, nick, streamer) { return stateCode(summary(own), nick, streamer); }
+  function stateCode(s, nick, streamer) {
+    var body = "";
     for (var i = 0; i < s.length; i += 3) body += B64[s[i] * 16 + (s[i + 1] || 0) * 4 + (s[i + 2] || 0)];
     return seal("T", body, nick, streamer);
   }
@@ -53,16 +54,9 @@ var Logic = (function () {
     return { state: st, nick: u.nick, streamer: u.streamer };
   }
 
-  // both counts for every card as plain text, used for backups and the change history
-  function pack(own) { return own.in.concat(own.out).map(function (v) { return B64[v]; }).join(""); }
-  function unpack(s, n) {
-    if (typeof s !== "string" || s.length !== n * 2) return null;
-    var v = s.split("").map(function (c) { return B64.indexOf(c); });
-    return v.indexOf(-1) >= 0 ? null : { in: v.slice(0, n), out: v.slice(n) };
-  }
   // Backup code: both counts for every card
   function backupCode(own, nick, streamer) {
-    return seal("B", pack(own), nick, streamer);
+    return seal("B", own.in.concat(own.out).map(function (v) { return B64[v]; }).join(""), nick, streamer);
   }
   function readBackup(code, n) {
     var u = unseal("B", code, n * 2);
@@ -100,6 +94,20 @@ var Logic = (function () {
     var r = { in: own.in.slice(), out: own.out.slice() };
     give.forEach(function (i) { r.in[i]--; });
     get.forEach(function (i) { var k = missing(own.in[i], own.out[i]) ? "out" : "in"; r[k][i] = Math.min(MAX, r[k][i] + 1); });
+    return r;
+  }
+  // Takes back one trade and leaves every later change alone. out = received cards that were put in 发出 (the rest
+  // went to 寄存), later = cards given away in trades done after this one. If a received card has been traded on, nothing changes.
+  function undoDeal(own, give, get, out, later) {
+    var r = { in: own.in.slice(), out: own.out.slice() }, stuck = [];
+    get.forEach(function (i) {
+      var k = (out ? out.indexOf(i) >= 0 : !r.in[i]) ? "out" : "in", other = k === "in" ? "out" : "in";
+      if (r[k][i]) r[k][i]--;
+      else if (r[other][i] && later.indexOf(i) < 0) r[other][i]--; // moved by hand since
+      else stuck.push(i);
+    });
+    if (stuck.length) return { stuck: stuck };
+    give.forEach(function (i) { r.in[i] = Math.min(MAX, r.in[i] + 1); });
     return r;
   }
   // Accepts a whole link, a message containing one, or a bare code
@@ -178,7 +186,7 @@ var Logic = (function () {
     return hits.sort(function (a, b) { return a.s - b.s || a.c.n - b.c.n; }).map(function (h) { return h.c; });
   }
 
-  return { MAX: MAX, TIER: TIER, missing: missing, spare: spare, summary: summary, tradeCode: tradeCode, readTrade: readTrade,
-    pack: pack, unpack: unpack, backupCode: backupCode, readBackup: readBackup, dealCode: dealCode, readDeal: readDeal, newId: newId, applyDeal: applyDeal, findCode: findCode, match: match, evenSwaps: evenSwaps, search: search };
+  return { MAX: MAX, TIER: TIER, missing: missing, spare: spare, summary: summary, tradeCode: tradeCode, stateCode: stateCode, readTrade: readTrade,
+    backupCode: backupCode, readBackup: readBackup, dealCode: dealCode, readDeal: readDeal, newId: newId, applyDeal: applyDeal, undoDeal: undoDeal, findCode: findCode, match: match, evenSwaps: evenSwaps, search: search };
 })();
 if (typeof module !== "undefined") module.exports = Logic;
