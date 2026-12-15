@@ -388,11 +388,11 @@ var acts = {
     copy(t("streamerMsg", { id: d.id, a: d.maker || "A", b: d.partner || "B", x: names(d.give), y: names(d.get) }), function () { toast(t("copied")); });
   },
   applydeal: function () {
-    var p = saved(deal), x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), old = S.in;
+    var p = saved(deal), x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.in, b = S.out;
     if (p.done) return;
     if (r.lack) { toast(t("lack", { c: names(r.lack) })); return; }
-    S.in = r.in; p.done = true; save(); render();
-    toast(t("applied"), function () { S.in = old; p.done = false; });
+    S.in = r.in; S.out = r.out; p.done = true; save(); render();
+    toast(t("applied"), function () { S.in = a; S.out = b; p.done = false; });
   },
   flip: function () { var p = saved(deal); p.mine = !p.mine; save(); render(); },
   picture: function () {

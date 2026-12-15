@@ -85,11 +85,14 @@ var Logic = (function () {
     for (var i = 0; i < 4; i++) s += "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)];
     return s;
   }
-  // Swapped cards stay with the streamer, so only the 寄存 counts change.
+  // Given cards leave 寄存. A card I had none of is one I keep, so it goes to 发出; an extra copy goes to 寄存.
   function applyDeal(own, give, get) {
     var lack = give.filter(function (i) { return own.in[i] < 1; });
     if (lack.length) return { lack: lack };
-    return { in: own.in.map(function (v, i) { return Math.min(MAX, v - (give.indexOf(i) >= 0 ? 1 : 0) + (get.indexOf(i) >= 0 ? 1 : 0)); }) };
+    var r = { in: own.in.slice(), out: own.out.slice() };
+    give.forEach(function (i) { r.in[i]--; });
+    get.forEach(function (i) { var k = missing(own.in[i], own.out[i]) ? "out" : "in"; r[k][i] = Math.min(MAX, r[k][i] + 1); });
+    return r;
   }
   // Accepts a whole link, a message containing one, or a bare code
   function findCode(text) {

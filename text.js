@@ -7,7 +7,7 @@ var TEXT = {
   owned: "已有", missing: "缺少", spare: "可换", unsure: "名字待确认",
   none: "没有找到卡片。",
   added: "{c}：{k} {v}", undo: "撤销", undone: "已撤销", close: "关闭",
-  depositHint: "还在主播那里", shippedHint: "已寄给我",
+  depositHint: "留在主播那里，可以换", shippedHint: "已寄或准备寄给我",
   moveOne: "一张 寄存 → 发出", canTrade: "可换 {n} 张", noTrade: "没有可换的",
   guess: "图案难以辨认，名字是猜测。", unknown: "图案无法辨认，按外观命名。",
   pasteTitle: "打开对方的换卡链接", pastePh: "把对方的链接或消息粘贴到这里", compare: "开始配对",
@@ -35,7 +35,7 @@ var TEXT = {
   deal: "换卡单", deals: "我的换卡单", dealNo: "换卡单 {id}", me: "我", from: "{a} 想和你换卡",
   iGive: "我给出（{n}）", iGet: "我换到（{n}）",
   sendIt: "把链接发给对方。双方同意后，各自打开换卡单，点「更新我的卡」。", sendCopy: "复制换卡单链接",
-  agree: "同意的话告诉对方和主播，再点「更新我的卡」。", apply: "更新我的卡", applyWhat: "给出的卡从寄存减一张，换到的卡在寄存加一张。只会更新一次。",
+  agree: "同意的话告诉对方和主播，再点「更新我的卡」。", apply: "更新我的卡", applyWhat: "给出的卡从寄存减一张。换到的新卡记在发出，已经有的记在寄存。只会更新一次。",
   applied: "你的卡已更新", waiting: "还没更新", doneOn: "已更新", lack: "你的寄存里没有：{c}。请检查卡片数量，没有改动任何数据。",
   last: "注意：{c} 是你的最后一张。", already: "注意：你已经有 {c}。",
   flip: "这张单是我发起的", flipBack: "这张单是对方发起的",
@@ -48,8 +48,8 @@ var TEXT = {
 // 第一次打开时的使用说明。tab = 先切到哪一页，at = 圈出哪个位置
 var GUIDE = [
   { title: "欢迎！", text: "记下你有哪些卡，打开别人的链接，就能看到你们可以换什么。" },
-  { tab: "cards", at: '.card [data-add="in"]', title: "卡还在主播那里？点「寄存」", text: "点一下加一张。寄存的卡有重复，才会拿来和别人交换。" },
-  { tab: "cards", at: '.card [data-add="out"]', title: "已经寄给你了？点「发出」", text: "这张卡算已收集，但不会拿来交换，因为寄回去太麻烦。" },
+  { tab: "cards", at: '.card [data-add="in"]', title: "重复的卡，点「寄存」", text: "留在主播那里、可以和别人换的重复卡，记在这里。点一下加一张。" },
+  { tab: "cards", at: '.card [data-add="out"]', title: "自己要留的，点「发出」", text: "不重复、打算寄给自己的卡，就算现在还在主播那里，也直接点「发出」。不然寄出后要一张一张从寄存改过来，很麻烦。" },
   { tab: "cards", at: ".card .pic", title: "点错了？点图片", text: "点开图片可以减少数量，也可以把一张寄存改成发出。" },
   { tab: "cards", at: ".tools", title: "快速找卡", text: "可以搜卡名、拼音或编号，打错字或只打一半也能找到。下面可以按卡位或「缺少」「可换」筛选。" },
   { tab: "share", at: "#linkbox", title: "把链接发给别人", text: "加好卡后，在这里复制你的换卡链接，发到群里或发给朋友。" },
