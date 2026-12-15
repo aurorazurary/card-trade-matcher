@@ -104,19 +104,21 @@ label input { font-weight: 400; font-size: 1rem; }
 a.btn { display: inline-grid; place-items: center; text-decoration: none; border-radius: 10px; }
 .empty { padding: 36px 12px; text-align: center; color: var(--muted); grid-column: 1/-1; }
 
-dialog { border: 0; border-radius: 20px; padding: 18px; width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); color: inherit; box-shadow: 0 20px 60px rgba(7, 49, 48, .35); }
-dialog::backdrop { background: rgba(7, 49, 48, .45); }
+dialog { border: 0; border-radius: 20px; padding: 18px; width: fit-content; max-width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); color: inherit; box-shadow: 0 20px 60px rgba(7, 49, 48, .35); }
+dialog::backdrop { background: rgba(0, 0, 0, .4); }
 dialog img { display: block; width: min(210px, 60%); margin: 0 auto; border-radius: 12px; }
 dialog img.full { width: 100%; }
+#sheet { text-align: center; }
+#sheet .row, .middle { justify-content: center; text-align: center; }
 dialog.small { margin: 0; padding: 0; width: max-content; border-radius: 14px; }
-dialog.small::backdrop { background: rgba(7, 49, 48, .18); }
+dialog.small::backdrop { background: rgba(0, 0, 0, .15); }
 .step { padding: 7px 7px 7px 14px; display: grid; grid-template-columns: auto 44px 30px 44px; align-items: center; text-align: center; gap: 4px; }
 .step > span { font-weight: 600; margin-right: 6px; }
 .step button { height: 44px; font-size: 1.4rem; background: var(--mint-100); color: var(--teal-950); }
 .step button:disabled { background: #edf4f1; color: #8aa09a; }
 #guide { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
 #guide::backdrop { background: none; }
-#guide .ring { position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(7, 49, 48, .62); pointer-events: none; }
+#guide .ring { position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .55); pointer-events: none; }
 #guide .tip { position: absolute; width: min(360px, calc(100vw - 24px)); background: var(--surface); border-radius: 18px; padding: 16px 18px; display: grid; gap: 8px; }
 #guide .gap { flex: 1; }
 #guide .quiet { padding-left: 0; }

@@ -409,7 +409,7 @@ function shareView() {
     '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
     '</textarea><div><button class="btn" data-act="copyback">' + t("copyBack") + "</button></div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
-    (pending ? '<p class="note">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
+    (pending ? '<p class="note middle">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row middle"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
       : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section></div></div>";
 }
 function applyBackup(b) {
