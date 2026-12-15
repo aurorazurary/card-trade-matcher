@@ -18,7 +18,7 @@ function load() {
     var s = JSON.parse(raw);
     if (!s.have) Object.assign(s, L.fromOld(zeros().map(function (_, i) { return count(s.in[i]); }), zeros().map(function (_, i) { return count(s.out[i]); })));
     d.have = d.have.map(function (_, i) { return count(s.have[i]); });
-    d.keep = d.keep.map(function (_, i) { return Math.max(1, count(s.keep[i])); });
+    d.keep = d.keep.map(function (_, i) { return count(s.keep[i]); });
     ["nick", "streamer", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
     d.guided = !!s.guided;
     if (Array.isArray(s.people)) d.people = s.people.filter(function (p) { return p && L.readTrade(p.code, N); });
@@ -93,15 +93,16 @@ function copy(text, done) {
 }
 function change(i, by) {
   fresh();
-  var before = S.have[i], v = count(Math.max(0, before + by));
+  var before = S.have[i], keep = S.keep[i], v = count(Math.max(0, before + by));
   if (v === before) return;
+  if (!before) S.keep[i] = 1;
   S.have[i] = v; save(); refresh();
-  toast(t("added", { c: name(CARDS[i]), v: v }), function () { S.have[i] = before; });
+  toast(t("added", { c: name(CARDS[i]), v: v }), function () { S.have[i] = before; S.keep[i] = keep; });
 }
-function changeTrade(i, by) { // how many of this card can be traded; at least 1 stays
+function changeTrade(i, by) { // how many of this card can be traded, up to all of them
   fresh();
-  var v = Math.max(0, Math.min(S.have[i] - 1, spare(i) + by));
-  S.keep[i] = Math.max(1, S.have[i] - v); save(); refresh();
+  var v = Math.max(0, Math.min(S.have[i], spare(i) + by));
+  S.keep[i] = S.have[i] - v; save(); refresh();
 }
 
 // ---- My cards
@@ -196,7 +197,7 @@ function sheet(i) {
   var note = d.contains($("#toast")) ? $("#toast") : null;
   function btn(by, off) { return '<button data-trade="' + by + '" aria-label="' + t("forTrade") + " " + by + '"' + (off ? " disabled" : "") + ">" + (by > 0 ? "+" : "−") + "</button>"; }
   d.dataset.i = i; d.className = "small"; d.setAttribute("aria-label", name(CARDS[i]));
-  d.innerHTML = '<div class="step"><span>' + t("forTrade") + "</span>" + btn(-1, !n) + "<b>" + n + "</b>" + btn(1, n >= S.have[i] - 1) + "</div>";
+  d.innerHTML = '<div class="step"><span>' + t("forTrade") + "</span>" + btn(-1, !n) + "<b>" + n + "</b>" + btn(1, n >= S.have[i]) + "</div>";
   if (note) d.appendChild(note);
   if (!d.open) {
     d.showModal();
@@ -528,13 +529,13 @@ var acts = {
       var p = saved(code);
       if (!p) { render(); return; }
       if (p.done) { render(); toast(t("alreadyDone")); return; }
-      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.have, off = p.off;
+      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.have, k = S.keep, off = p.off;
       if (r.lack) { render(); toast(t("invalid")); return; }
-      S.have = r.have; p.done = true; p.off = false; S.used.push(x.id);
+      S.have = r.have; S.keep = r.keep; p.done = true; p.off = false; S.used.push(x.id);
       save();
-      if (saveFailed) { S.have = a; p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
+      if (saveFailed) { S.have = a; S.keep = k; p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
       render();
-      toast(t("applied"), function () { S.have = a; S.used = S.used.filter(function (u) { return u !== x.id; }); if (saved(code)) { saved(code).done = false; saved(code).off = off; } });
+      toast(t("applied"), function () { S.have = a; S.keep = k; S.used = S.used.filter(function (u) { return u !== x.id; }); if (saved(code)) { saved(code).done = false; saved(code).off = off; } });
     });
   },
   // The trade fell through after updating: reverse just this one, in one step like the update itself

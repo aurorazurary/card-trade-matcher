@@ -4,7 +4,7 @@ var Logic = (function () {
   var MAX = 63; // largest count one character can hold
   var TIER = { error: "common", vague: "rare", disorder: "rare", chaos: "top" };
 
-  // ---- own = { have: [how many], keep: [how many to hold back, normally 1] }, index 0 = card 1
+  // ---- own = { have: [how many], keep: [how many to hold back: normally 1, 0 = trade them all] }, index 0 = card 1
   function spare(have, keep) { return Math.max(0, have - keep); }
   function summary(own) {
     return own.have.map(function (v, i) { return !v ? 1 : spare(v, own.keep[i]) ? 2 : 0; }); // 1 = needs, 2 = has spare
@@ -59,15 +59,15 @@ var Logic = (function () {
     return { state: st, nick: u.nick, streamer: u.streamer };
   }
 
-  // Backup code: spare copies, then kept copies, for every card (so codes from the old version can still be read)
+  // Backup code: have, then keep, for every card. Codes starting with B are from older versions
   function backupCode(own, nick, streamer) {
-    var free = own.have.map(function (v, i) { return spare(v, own.keep[i]); });
-    return seal("B", free.concat(own.have.map(function (v, i) { return v - free[i]; })).map(function (v) { return B64[v]; }).join(""), nick, streamer);
+    return seal("C", own.have.concat(own.keep).map(function (v) { return B64[v]; }).join(""), nick, streamer);
   }
   function readBackup(code, n) {
-    var u = unseal("B", code, n * 2);
+    var now = unseal("C", code, n * 2), u = now || unseal("B", code, n * 2);
     if (!u) return null;
-    var v = u.body.split("").map(function (c) { return B64.indexOf(c); }), o = fromOld(v.slice(0, n), v.slice(n));
+    var v = u.body.split("").map(function (c) { return B64.indexOf(c); }), a = v.slice(0, n), b = v.slice(n);
+    var o = now ? { have: a, keep: b } : fromOld(a, b);
     return { have: o.have, keep: o.keep, nick: u.nick, streamer: u.streamer };
   }
   // 换卡单: a 4-character id, then for each card 0 = not in it, 1 = maker gives, 2 = maker gets
@@ -96,10 +96,10 @@ var Logic = (function () {
   function applyDeal(own, give, get) {
     var lack = give.filter(function (i) { return !spare(own.have[i], own.keep[i]); });
     if (lack.length) return { lack: lack };
-    var have = own.have.slice();
+    var have = own.have.slice(), keep = own.keep.slice();
     give.forEach(function (i) { have[i]--; });
-    get.forEach(function (i) { have[i] = Math.min(MAX, have[i] + 1); });
-    return { have: have, keep: own.keep };
+    get.forEach(function (i) { if (!have[i]) keep[i] = 1; have[i] = Math.min(MAX, have[i] + 1); }); // a new card starts at the default
+    return { have: have, keep: keep };
   }
   // Takes back one trade and leaves every later change alone. later = cards given away in trades done after this one.
   // If a received card is gone or has been traded on, nothing changes.
@@ -112,7 +112,7 @@ var Logic = (function () {
   }
   // Accepts a whole link, a message containing one, or a bare code
   function findCode(text) {
-    var m = String(text).match(/[TBX]1\.[A-Za-z0-9_-]+\.[^.\s#]*\.[^.\s#]*\.[A-Za-z0-9_-]{2}/);
+    var m = String(text).match(/[TBCX]1\.[A-Za-z0-9_-]+\.[^.\s#]*\.[^.\s#]*\.[A-Za-z0-9_-]{2}/);
     return m ? m[0] : null;
   }
 
