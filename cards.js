@@ -67,7 +67,7 @@ var CARDS = [
 {"n": 65, "en": "Dark Gengar", "zh": "黑暗耿鬼", "g": "error", "t": "gold black smile 金 黑 笑", "py": "heiangenggui", "pi": "hagg"},
 {"n": 66, "en": "Charmeleon", "zh": "火恐龙", "g": "error", "t": "skull candle red black 骷髅 蜡烛 红 黑", "py": "huokonglong", "pi": "hkl"},
 {"n": 67, "en": "Mew ex", "zh": "梦幻", "g": "error", "t": "black 黑", "py": "menghuan", "pi": "mh"},
-{"n": 68, "en": "Mew", "zh": "梦幻", "g": "error", "t": "mewtwo 超梦 white black blue 白 黑 蓝", "py": "menghuan", "pi": "mh"},
+{"n": 68, "en": "Mewtwo", "zh": "超梦", "g": "error", "t": "white black blue 白 黑 蓝", "py": "chaomeng", "pi": "cm"},
 {"n": 69, "en": "Haunter", "zh": "鬼斯通", "g": "error", "t": "ghost purple orange 鬼 紫 橙", "py": "guisitong", "pi": "gst"},
 {"n": 70, "en": "Totodile", "zh": "小锯鳄", "g": "error", "t": "crocodile 鳄鱼 sword blade 剑 purple yellow 紫 黄", "py": "xiaojue", "pi": "xje"},
 {"n": 71, "en": "Jolteon", "zh": "雷伊布", "g": "error", "t": "rainbow 彩虹", "py": "leiyibu", "pi": "lyb"},
@@ -97,7 +97,7 @@ var CARDS = [
 {"n": 95, "en": "Darkrai", "zh": "达克莱伊", "g": "disorder", "t": "horns rainbow pastel 角 彩虹", "py": "dakelaiyi", "pi": "dkly"},
 {"n": 96, "en": "Mew ex", "zh": "梦幻", "g": "chaos", "t": "white rainbow 白 彩虹", "py": "menghuan", "pi": "mh"},
 {"n": 97, "en": "Rocket's Mewtwo", "zh": "火箭队的超梦", "g": "chaos", "t": "team rocket GR団 white brown 白 棕", "py": "huojianduidechaomeng", "pi": "hjddcm"},
-{"n": 98, "en": "Mew", "zh": "梦幻", "g": "chaos", "t": "mewtwo 超梦 rainbow green 彩虹 绿", "py": "menghuan", "pi": "mh"},
+{"n": 98, "en": "Mewtwo", "zh": "超梦", "g": "chaos", "t": "rainbow green 彩虹 绿", "py": "chaomeng", "pi": "cm"},
 {"n": 99, "en": "Charizard G LV.X", "zh": "喷火龙", "g": "chaos", "t": "black pink 黑 粉", "py": "penhuolong", "pi": "phl"},
 {"n": 100, "en": "Mega Gardevoir ex", "zh": "超级沙奈朵", "g": "chaos", "t": "pink flower 粉 花", "py": "chaojishanaiduo", "pi": "cjsnd"}
 ];
