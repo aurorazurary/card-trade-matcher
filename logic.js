@@ -86,8 +86,9 @@ var Logic = (function () {
     return s;
   }
   // Given cards leave 寄存. A card I had none of is one I keep, so it goes to 发出; an extra copy goes to 寄存.
+  // All or nothing: if any card promised here is no longer spare (for example it went in another trade), nothing changes.
   function applyDeal(own, give, get) {
-    var lack = give.filter(function (i) { return own.in[i] < 1; });
+    var lack = give.filter(function (i) { return spare(own.in[i], own.out[i]) < 1; });
     if (lack.length) return { lack: lack };
     var r = { in: own.in.slice(), out: own.out.slice() };
     give.forEach(function (i) { r.in[i]--; });

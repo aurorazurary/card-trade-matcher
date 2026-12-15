@@ -30,6 +30,14 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); saveFailed = false; } catch (e) { saveFailed = true; }
 }
 
+// Start every change from what is really saved, in case another tab changed it a moment ago
+function fresh() { if (!saveFailed) S = load(); }
+// Only one tab at a time may run this, and the next one waits
+function alone(work) {
+  if (navigator.locks) navigator.locks.request(KEY, work); else work();
+}
+function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+
 var tab = "cards", query = "", rarity = "all", status = "all";
 var deal = null, pick = { give: [], get: [] }, partner = ""; // 换卡单 being viewed or made
 var current = null, linkError = "", pending = null, draft = { paste: "", restore: "" };
@@ -51,7 +59,13 @@ var toastTimer;
 function toast(text, undo) {
   var el = $("#toast");
   el.innerHTML = "<span>" + esc(text) + "</span>" + (undo ? "<button>" + t("undo") + "</button>" : "");
-  if (undo) el.querySelector("button").onclick = function () { undo(); save(); refresh(); toast(t("undone")); };
+  var after = stored();
+  if (undo) el.querySelector("button").onclick = function () {
+    alone(function () {
+      if (stored() !== after) { fresh(); refresh(); toast(t("cantUndo")); return; } // never undo over a newer change
+      undo(); save(); refresh(); toast(t("undone"));
+    });
+  };
   ($("#sheet").open ? $("#sheet") : document.body).appendChild(el); // stays visible above an open card
   el.classList.add("show");
   clearTimeout(toastTimer);
@@ -69,6 +83,7 @@ function copy(text, done) {
   if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
 }
 function change(i, k, by) {
+  fresh();
   var before = S[k][i], v = count(Math.max(0, before + by));
   if (v === before) return;
   S[k][i] = v; save(); refresh();
@@ -193,22 +208,29 @@ function dealInfo(p) {
   var d = L.readDeal(p.code, N);
   return { id: d.id, give: p.mine ? d.give : d.get, get: p.mine ? d.get : d.give, me: (p.mine ? d.maker : d.partner) || t("me"), them: (p.mine ? d.partner : d.maker) || t("someone"), d: d };
 }
+// cards this trade needs that I can no longer give; any at all makes the 换卡单 invalid
+function lacking(p) { var x = dealInfo(p); return p.done ? [] : L.applyDeal(S, x.give, x.get).lack || []; }
 function names(l) { return l.map(function (i) { return CARDS[i].n + "号 " + name(CARDS[i]); }).join("、") || "-"; }
 function dealLink() { return location.href.split("#")[0] + "#" + deal; }
 function dealView() {
-  var p = saved(deal), x = dealInfo(p);
-  var last = x.give.filter(function (i) { return S.in[i] + S.out[i] === 1; }), dup = x.get.filter(have);
+  var p = saved(deal), x = dealInfo(p), lack = lacking(p), dup = x.get.filter(have);
+  var clash = x.give.filter(function (i) {
+    var others = S.deals.filter(function (o) { return o !== p && !o.done && !lacking(o).length && dealInfo(o).give.indexOf(i) >= 0; }).length;
+    return others && others >= L.spare(S.in[i], S.out[i]);
+  });
   return '<section class="panel"><div><p class="muted">' + t("dealNo", { id: x.id }) + " · " + esc(p.date) + "</p><h2>" + esc(p.mine ? x.me + " ⇄ " + x.them : t("from", { a: x.them })) + "</h2></div>" +
     '<div class="two"><div class="stack"><h3>' + t("iGet", { n: x.get.length }) + "</h3>" + mini(x.get) + '</div><div class="stack"><h3>' + t("iGive", { n: x.give.length }) + "</h3>" + mini(x.give) + "</div></div>" +
     (p.done ? '<p class="note"><b>✓ ' + t("applied") + "</b></p>" :
-      (last.length ? '<p class="note warn">' + esc(t("last", { c: names(last) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "") +
+      lack.length ? '<p class="note warn"><span><b>' + t("invalid") + "</b><br>" + esc(t("invalidWhy", { c: names(lack) })) + "</span></p>" :
+      '<p class="note"><b>✓ ' + t("valid") + "</b></p>" + (clash.length ? '<p class="note warn">' + esc(t("clash", { c: names(clash) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "") +
       "<p>" + t(p.mine ? "sendIt" : "agree") + "</p>") +
-    '<div class="row">' + (p.mine && !p.done ? '<button class="btn" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done ? "" : '<button class="btn' + (p.mine ? " alt" : "") + '" data-act="applydeal">' + t("apply") + "</button>") + "</div>" +
-    (p.done ? "" : '<p class="muted">' + t("applyWhat") + "</p>") +
-    '<div class="row"><button class="btn alt" data-act="tostreamer">' + t("forStreamer") + '</button><button class="btn alt" data-act="picture">' + t("picture") + "</button></div>" +
+    '<div class="row">' + (p.mine && !p.done && !lack.length ? '<button class="btn" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done || lack.length ? "" : '<button class="btn' + (p.mine ? " alt" : "") + '" data-act="applydeal">' + t("apply") + "</button>") + "</div>" +
+    (p.done || lack.length ? "" : '<p class="muted">' + t("applyWhat") + '</p><p class="note">' + t("easy") + "</p>") +
+    (lack.length ? "" : '<div class="row"><button class="btn alt" data-act="tostreamer">' + t("forStreamer") + '</button><button class="btn alt" data-act="picture">' + t("picture") + "</button></div>") +
     (p.done ? "" : '<button class="quiet" data-act="flip" style="justify-self:start;padding-left:0">' + t(p.mine ? "flipBack" : "flip") + "</button>") + "</section>";
 }
 function openDeal(code) {
+  fresh();
   if (!saved(code)) { S.deals.unshift({ code: code, mine: false, done: false, date: today() }); S.deals = S.deals.slice(0, 100); save(); }
   tab = "match"; deal = code; current = null; linkError = "";
   render(); scrollTo(0, 0);
@@ -244,10 +266,10 @@ function matchView() {
   var them = current && L.readTrade(current, N);
   var h = '<div class="stack">' + (deal && saved(deal) ? dealView() : "") + (linkError ? '<p class="note warn">' + t(linkError) + "</p>" : "") + (them ? comparison(them) : "");
   h += '<section class="panel" id="pastebox"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pastePh") + '" placeholder="' + t("pastePh") + '">' + esc(draft.paste) +
-    '</textarea><div><button class="btn" data-act="compare">' + t("compare") + "</button></div></section>";
+    '</textarea><p class="muted">' + t("easy") + '</p><div><button class="btn" data-act="compare">' + t("compare") + "</button></div></section>";
   if (S.deals.length) h += '<section class="panel"><h2>' + t("deals") + "</h2>" + S.deals.map(function (p, k) {
     var x = dealInfo(p);
-    return '<div class="row" style="justify-content:space-between"><button class="quiet" data-deal="' + k + '" style="text-align:left">' + esc(x.them) + ' <span class="tag">' + t(p.done ? "doneOn" : "waiting") + '</span><br><span class="muted">' + x.id + " · " + esc(p.date) + " · " + t("picked", { a: x.give.length, b: x.get.length }) +
+    return '<div class="row" style="justify-content:space-between"><button class="quiet" data-deal="' + k + '" style="text-align:left">' + esc(x.them) + ' <span class="tag">' + t(p.done ? "doneOn" : lacking(p).length ? "invalid" : "waiting") + '</span><br><span class="muted">' + x.id + " · " + esc(p.date) + " · " + t("picked", { a: x.give.length, b: x.get.length }) +
       '</span></button><button class="quiet" data-dropdeal="' + k + '">' + t("remove") + "</button></div>";
   }).join("") + "</section>";
   if (S.people.length) h += '<section class="panel"><h2>' + t("saved") + "</h2>" + S.people.map(function (p, k) {
@@ -301,6 +323,7 @@ function shareView() {
       : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section></div></div>";
 }
 function applyBackup(b) {
+  fresh();
   var old = { in: S.in, out: S.out, nick: S.nick, streamer: S.streamer, backup: S.backup };
   S.in = b.in; S.out = b.out; S.nick = b.nick || S.nick; S.streamer = b.streamer || S.streamer; S.backup = backup();
   pending = null; draft.restore = ""; save(); render();
@@ -369,6 +392,7 @@ var acts = {
   skip: function () { $("#guide").close(); },
   close: function () { $("#sheet").close(); },
   move: function () {
+    fresh();
     var i = +$("#sheet").dataset.i, a = S.in[i], b = S.out[i];
     if (!a || b >= L.MAX) return;
     S.in[i]--; S.out[i]++; save(); refresh();
@@ -378,6 +402,7 @@ var acts = {
   make: function () {
     if (!(pick.give.length + pick.get.length)) { toast(t("pickFirst")); return; }
     var code = L.dealCode(pick.give, pick.get, N, L.newId(), S.nick, partner);
+    fresh();
     S.deals.unshift({ code: code, mine: true, done: false, date: today() }); save();
     pick = { give: [], get: [] };
     openDeal(code);
@@ -388,13 +413,23 @@ var acts = {
     copy(t("streamerMsg", { id: d.id, a: d.maker || "A", b: d.partner || "B", x: names(d.give), y: names(d.get) }), function () { toast(t("copied")); });
   },
   applydeal: function () {
-    var p = saved(deal), x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.in, b = S.out;
-    if (p.done) return;
-    if (r.lack) { toast(t("lack", { c: names(r.lack) })); return; }
-    S.in = r.in; S.out = r.out; p.done = true; save(); render();
-    toast(t("applied"), function () { S.in = a; S.out = b; p.done = false; });
+    var code = deal;
+    // The check and the update happen as one step: read what is saved now, check every card, then save both
+    // lists and the "done" mark in a single write. A second tap, tab or trade can't get in between.
+    alone(function () {
+      fresh();
+      var p = saved(code);
+      if (!p) { render(); return; }
+      if (p.done) { render(); toast(t("alreadyDone")); return; }
+      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.in, b = S.out;
+      if (r.lack) { render(); toast(t("invalid")); return; }
+      S.in = r.in; S.out = r.out; p.done = true; save();
+      if (saveFailed) { S.in = a; S.out = b; p.done = false; render(); toast(t("notSaved")); return; }
+      render();
+      toast(t("applied"), function () { S.in = a; S.out = b; saved(code).done = false; });
+    });
   },
-  flip: function () { var p = saved(deal); p.mine = !p.mine; save(); render(); },
+  flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); render(); },
   picture: function () {
     var id = L.readDeal(deal, N).id;
     drawDeal().then(function (url) {
@@ -417,6 +452,7 @@ var acts = {
   replace: function () { applyBackup(pending); },
   cancel: function () { pending = null; draft.restore = ""; render(); },
   shipall: function () {
+    fresh();
     var a = S.in, b = S.out;
     S.out = b.map(function (v, i) { return count(v + a[i]); }); S.in = zeros(); save(); render();
     toast(t("shipped"), function () { S.in = a; S.out = b; });
