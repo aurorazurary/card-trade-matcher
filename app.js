@@ -1,0 +1,346 @@
+(function () {
+"use strict";
+var N = CARDS.length, KEY = "card-trade-v1", L = Logic;
+var $ = function (s) { return document.querySelector(s); };
+
+// ---- saved data (this browser only)
+function zeros() { return CARDS.map(function () { return 0; }); }
+function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
+var corrupt = false, saveFailed = false;
+function load() {
+  var d = { in: zeros(), out: zeros(), nick: "", streamer: "", lang: /^zh/i.test(navigator.language) ? 1 : 0, people: [], backup: "", helped: false };
+  var raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { saveFailed = true; }
+  if (!raw) return d;
+  try {
+    var s = JSON.parse(raw);
+    ["in", "out"].forEach(function (k) { d[k] = d[k].map(function (_, i) { return count(s[k][i]); }); });
+    ["nick", "streamer", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
+    d.lang = s.lang === 1 ? 1 : 0;
+    d.helped = !!s.helped;
+    if (Array.isArray(s.people)) d.people = s.people.filter(function (p) { return p && L.readTrade(p.code, N); });
+  } catch (e) {
+    corrupt = true;
+    try { localStorage.setItem(KEY + "-damaged", raw); } catch (e2) { /* nothing more to do */ }
+  }
+  return d;
+}
+var S = load();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); saveFailed = false; } catch (e) { saveFailed = true; }
+}
+
+var tab = "cards", query = "", rarity = "all", status = "all", helpOpen = false;
+var current = null, linkError = "", pending = null, draft = { paste: "", restore: "" };
+
+// ---- helpers
+function t(k, v) {
+  var s = TEXT[k][S.lang];
+  return v ? s.replace(/\{(\w+)\}/g, function (_, x) { return v[x]; }) : s;
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+function name(c) { return (S.lang ? c.zh : c.en) + (c.u === 1 ? "?" : ""); }
+function other(c) { return S.lang ? c.en : c.zh; }
+function pic(c) { return "cards/" + String(c.n).padStart(3, "0") + ".webp"; }
+function have(i) { return S.in[i] + S.out[i] > 0; }
+function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
+function kinds(o) { return o.in.filter(function (v, i) { return v + o.out[i] > 0; }).length; }
+function tag(c) { return '<span class="tag ' + L.TIER[c.g] + '">' + t(c.g) + "</span>"; }
+
+var toastTimer;
+function toast(text, undo) {
+  var el = $("#toast");
+  el.innerHTML = "<span>" + esc(text) + "</span>" + (undo ? "<button>" + t("undo") + "</button>" : "");
+  if (undo) el.querySelector("button").onclick = function () { undo(); save(); refresh(); toast(t("undone")); };
+  ($("#sheet").open ? $("#sheet") : document.body).appendChild(el); // stays visible above an open card
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.classList.remove("show"); }, undo ? 6000 : 2500);
+}
+function copy(text, done) {
+  function fallback() {
+    var a = document.createElement("textarea"), ok = false;
+    a.value = text; a.style.position = "fixed"; a.style.opacity = 0;
+    document.body.appendChild(a); a.select();
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    a.remove();
+    if (ok) done(); else toast(t("copyFail"));
+  }
+  if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+}
+function change(i, k, by) {
+  var before = S[k][i], v = count(Math.max(0, before + by));
+  if (v === before) return;
+  S[k][i] = v; save(); refresh();
+  toast(t("added", { c: name(CARDS[i]), k: k === "in" ? "寄存" : "发出", v: v }), function () { S[k][i] = before; });
+}
+
+// ---- My cards
+function cardHtml(c) {
+  var i = c.n - 1, a = S.in[i], b = S.out[i], sp = L.spare(a, b);
+  return '<article class="card' + (a + b ? "" : " none") + '" data-i="' + i + '"><button class="pic" data-open="' + i + '" aria-label="' + esc(name(c)) + '">' +
+    '<img src="' + pic(c) + '" alt="" loading="lazy">' + (c.g !== "error" ? tag(c) : "") + (sp ? '<span class="tag spare">' + t("canTrade", { n: sp }) + "</span>" : "") + "</button>" +
+    '<div class="name">' + esc(name(c)) + "<small>" + c.n + " · " + esc(other(c)) + "</small></div>" +
+    '<div class="counts"><button data-add="in" class="' + (a ? "on" : "") + '">寄存 <b>' + a + '</b></button>' +
+    '<button data-add="out" class="out' + (b ? " on" : "") + '">发出 <b>' + b + "</b></button></div></article>";
+}
+function shown() {
+  return L.search(CARDS, query).filter(function (c) {
+    var i = c.n - 1;
+    if (rarity !== "all" && c.g !== rarity) return false;
+    return status === "all" || (status === "owned" && have(i)) || (status === "missing" && !have(i)) ||
+      (status === "spare" && L.spare(S.in[i], S.out[i]) > 0) || (status === "unsure" && !!c.u);
+  });
+}
+function gridHtml() {
+  var l = shown();
+  return l.length ? l.map(cardHtml).join("") : '<p class="empty">' + t("none") + "</p>";
+}
+function progressHtml() {
+  var h = kinds(S), sp = sum(S.in.map(function (a, i) { return L.spare(a, S.out[i]); }));
+  return '<div class="progress"><b>' + h + "</b><span>" + t("collected", { n: N }) + '</span><span class="muted">' + t("missN", { n: N - h }) + " · " + t("spareN", { n: sp }) +
+    '</span></div><div class="meter"><i style="width:' + (h / N * 100) + '%"></i></div>';
+}
+function chips(group, list, cur) {
+  return '<div class="chips">' + list.map(function (k) {
+    return '<button data-' + group + '="' + k + '" aria-pressed="' + (k === cur) + '">' + t(k) + "</button>";
+  }).join("") + "</div>";
+}
+function cardsView() {
+  return '<div class="stack"><section class="stack" id="progress" style="gap:8px">' + progressHtml() + "</section>" +
+    (!S.helped || helpOpen ? '<div class="note"><span>' + t("help") + '</span><button data-act="gotit">' + t("gotit") + "</button></div>"
+      : '<button class="quiet" data-act="help" style="justify-self:start;padding-left:0">ⓘ ' + t("how") + "</button>") +
+    '<div class="tools"><input type="search" id="q" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(query) + '" autocomplete="off">' +
+    chips("rarity", ["all", "error", "vague", "disorder", "chaos"], rarity) + chips("status", ["all", "owned", "missing", "spare", "unsure"], status) + "</div>" +
+    '<div class="grid" id="grid">' + gridHtml() + "</div></div>";
+}
+// Updates cards in place, so the page doesn't jump while tapping through 50 of them
+function refresh() {
+  if (tab !== "cards" || !$("#grid")) render();
+  else {
+    $("#progress").innerHTML = progressHtml();
+    document.querySelectorAll(".card").forEach(function (el) {
+      var box = document.createElement("div");
+      box.innerHTML = cardHtml(CARDS[+el.dataset.i]);
+      var fresh = box.firstChild;
+      if (fresh.outerHTML === el.outerHTML) return;
+      var f = el.contains(document.activeElement) && document.activeElement.dataset.add;
+      var p = el.querySelector(".pic");
+      el.className = fresh.className;
+      p.querySelectorAll(".tag").forEach(function (x) { x.remove(); });
+      fresh.querySelectorAll(".pic .tag").forEach(function (x) { p.appendChild(x); });
+      el.querySelector(".counts").replaceWith(fresh.querySelector(".counts"));
+      if (f) el.querySelector('[data-add="' + f + '"]').focus({ preventScroll: true });
+    });
+  }
+  if ($("#sheet").open) sheet(+$("#sheet").dataset.i);
+}
+function sheet(i) {
+  var c = CARDS[i], a = S.in[i], b = S.out[i], sp = L.spare(a, b), d = $("#sheet");
+  var f = d.contains(document.activeElement) && document.activeElement.dataset.step;
+  function step(k, label, hint, v) {
+    return '<div class="step"><span>' + label + "<small>" + t(hint) + '</small></span><button data-step="' + k + '-1" aria-label="' + label + ' −1"' + (v ? "" : " disabled") + ">−</button><b>" + v +
+      '</b><button data-step="' + k + '+1" aria-label="' + label + ' +1">+</button></div>';
+  }
+  var note = d.contains($("#toast")) ? $("#toast") : null;
+  d.dataset.i = i;
+  d.setAttribute("aria-label", name(c));
+  d.innerHTML = '<div class="stack"><img src="' + pic(c) + '" alt=""><div><h2>' + esc(name(c)) + '</h2><p class="muted">' + c.n + " · " + esc(other(c)) + "</p></div>" +
+    '<div class="row">' + tag(c) + '<span class="muted">' + t(L.TIER[c.g]) + (c.g === "error" ? "" : c.g === "chaos" ? " · 2:100" : " · 8:100") + "</span></div>" +
+    (c.u ? '<p class="muted">' + t(c.u === 1 ? "guess" : "unknown") + "</p>" : "") +
+    step("in", "寄存", "depositHint", a) + step("out", "发出", "shippedHint", b) + '<p class="muted">' + (sp ? t("canTrade", { n: sp }) : t("noTrade")) + "</p>" +
+    '<div class="row"><button class="btn alt" data-act="move"' + (a ? "" : " disabled") + ">" + t("moveOne") + '</button><button class="btn" data-act="close">' + t("close") + "</button></div></div>";
+  if (note) d.appendChild(note);
+  if (!d.open) d.showModal();
+  var el = f && d.querySelector('[data-step="' + f + '"]');
+  if (el && !el.disabled) el.focus();
+}
+
+// ---- Trade match
+function mini(list) {
+  var order = { chaos: 0, vague: 1, disorder: 2, error: 3 };
+  return '<div class="mini">' + list.slice().sort(function (a, b) { return order[CARDS[a].g] - order[CARDS[b].g] || a - b; }).map(function (i) {
+    var c = CARDS[i];
+    return '<button data-open="' + i + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + (c.g !== "error" ? tag(c) + " " : "") + esc(name(c)) + "</button>";
+  }).join("") + "</div>";
+}
+function half(title, list, none) {
+  return '<section class="panel"><h3>' + t(title, { n: list.length }) + "</h3>" + (list.length ? mini(list) : '<p class="muted">' + t(none) + "</p>") + "</section>";
+}
+function comparison(them) {
+  var h = "<div><h2>" + esc(them.nick || t("someone")) + (them.streamer ? ' <span class="muted">· ' + esc(them.streamer) + "</span>" : "") + '</h2><p class="muted">' + t("snapshot") + "</p></div>";
+  if (!kinds(S)) {
+    var all = [];
+    them.state.forEach(function (v, i) { if (v === 2) all.push(i); });
+    return h + '<div class="panel"><p>' + t("emptyMine") + '</p><div class="row"><button class="btn" data-go="cards">' + t("addCards") + '</button><button class="btn alt" data-go="share">' + t("restoreGo") + "</button></div></div>" +
+      '<section class="panel"><h3>' + t("theirSpare", { n: all.length }) + "</h3>" + mini(all) + "</section>";
+  }
+  var m = L.match(L.summary(S), them.state), a = S.streamer.trim(), b = them.streamer.trim();
+  if (a && b && a.toLowerCase() !== b.toLowerCase()) h += '<p class="note warn">' + esc(t("diffStreamer", { a: a, b: b })) + "</p>";
+  var e = L.evenSwaps(m, CARDS);
+  var parts = ["top", "rare", "common"].filter(function (k) { return e[k]; }).map(function (k) { return t(k) + " " + e[k]; });
+  return h + '<p class="note"><b>' + (parts.length ? t("even", { s: parts.join(" · ") }) : t("noEven")) + "</b></p>" +
+    '<div class="two">' + half("youGet", m.get, "noGet") + half("youGive", m.give, "noGive") + "</div>" +
+    (m.get.length || m.give.length ? '<div><button class="btn" data-act="copymsg">' + t("copyMsg") + "</button></div>" : "");
+}
+function matchView() {
+  var them = current && L.readTrade(current, N);
+  var h = '<div class="stack">' + (linkError ? '<p class="note warn">' + t(linkError) + "</p>" : "") + (them ? comparison(them) : "");
+  h += '<section class="panel"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pastePh") + '" placeholder="' + t("pastePh") + '">' + esc(draft.paste) +
+    '</textarea><div><button class="btn" data-act="compare">' + t("compare") + "</button></div></section>";
+  if (S.people.length) h += '<section class="panel"><h2>' + t("saved") + "</h2>" + S.people.map(function (p, k) {
+    var r = L.readTrade(p.code, N);
+    return '<div class="row" style="justify-content:space-between"><button class="quiet" data-person="' + k + '" style="text-align:left">' + esc(r.nick || t("someone")) + (r.streamer ? " · " + esc(r.streamer) : "") +
+      '<br><span class="muted">' + esc(t("openedOn", { d: p.date })) + '</span></button><button class="quiet" data-drop="' + k + '">' + t("remove") + "</button></div>";
+  }).join("") + "</section>";
+  return h + "</div>";
+}
+function today() {
+  var d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function openTrade(text) {
+  var code = L.findCode(text), r = code && L.readTrade(code, N);
+  tab = "match";
+  current = r ? code : null;
+  linkError = r ? "" : code && L.readBackup(code, N) ? "isBackup" : "badLink";
+  var known = S.people.some(function (p) { return p.code === code; });
+  if (r && !known && code !== L.tradeCode(S, S.nick, S.streamer)) {
+    // a newer link from the same named person replaces their old one
+    S.people = S.people.filter(function (p) {
+      var o = L.readTrade(p.code, N);
+      return !(r.nick && o.nick === r.nick && o.streamer === r.streamer);
+    });
+    S.people.unshift({ code: code, date: today() });
+    S.people = S.people.slice(0, 50);
+    save();
+  }
+  render();
+  scrollTo(0, 0);
+}
+
+// ---- Share & backup
+function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S, S.nick, S.streamer); }
+function backup() { return L.backupCode(S, S.nick, S.streamer); }
+function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
+function shareView() {
+  var local = /^(localhost$|127\.|\[::1\])/.test(location.hostname) || location.protocol === "file:", dep = sum(S.in);
+  return '<div class="two"><div class="stack"><section class="panel"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' + t("streamer") +
+    '<input id="streamer" maxlength="30" value="' + esc(S.streamer) + '"></label><p class="muted">' + t("optional") + "</p>" +
+    '<textarea id="link" readonly aria-label="' + t("linkTitle") + '">' + esc(tradeLink()) + '</textarea><div><button class="btn" data-act="copylink">' + t("copyLink") + "</button></div>" +
+    (local ? '<p class="note">' + t("localOnly") + "</p>" : "") + '<p class="muted">' + t("linkWhat") + "</p></section>" +
+    (dep ? '<section class="panel"><h2>' + t("shipTitle") + '</h2><p class="muted">' + t("shipWhat", { n: dep }) + '</p><div><button class="btn alt" data-act="shipall">' + t("shipBtn") + "</button></div></section>" : "") + "</div>" +
+    '<div class="stack"><section class="panel"><h2>' + t("backTitle") + '</h2><p class="muted">' + t("backWhat") + '</p><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
+    '</textarea><div><button class="btn" data-act="copyback">' + t("copyBack") + "</button></div></section>" +
+    '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
+    (pending ? '<p class="note">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
+      : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section></div></div>";
+}
+function applyBackup(b) {
+  var old = { in: S.in, out: S.out, nick: S.nick, streamer: S.streamer, backup: S.backup };
+  S.in = b.in; S.out = b.out; S.nick = b.nick || S.nick; S.streamer = b.streamer || S.streamer; S.backup = backup();
+  pending = null; draft.restore = ""; save(); render();
+  toast(t("restored"), function () { Object.assign(S, old); });
+}
+
+// ---- page
+function render() {
+  document.documentElement.lang = S.lang ? "zh-CN" : "en";
+  $("h1").textContent = t("title");
+  $("#lang").textContent = S.lang ? "English" : "中文";
+  document.querySelectorAll("nav button").forEach(function (b) {
+    b.textContent = t(b.dataset.tab);
+    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  function warn(k) { return '<p class="note warn" style="margin-bottom:14px">' + t(k) + "</p>"; }
+  $("#main").innerHTML = (corrupt ? warn("corrupt") : "") + (saveFailed ? warn("noSave") : "") +
+    (tab === "cards" ? cardsView() : tab === "match" ? matchView() : shareView());
+}
+function go(k) { tab = k; linkError = ""; pending = null; render(); scrollTo(0, 0); }
+
+var acts = {
+  gotit: function () { S.helped = true; helpOpen = false; save(); render(); },
+  help: function () { helpOpen = true; render(); },
+  close: function () { $("#sheet").close(); },
+  move: function () {
+    var i = +$("#sheet").dataset.i, a = S.in[i], b = S.out[i];
+    if (!a || b >= L.MAX) return;
+    S.in[i]--; S.out[i]++; save(); refresh();
+    toast(t("added", { c: name(CARDS[i]), k: "发出", v: S.out[i] }), function () { S.in[i] = a; S.out[i] = b; });
+  },
+  compare: function () { var v = $("#paste").value; draft.paste = ""; openTrade(v); },
+  copymsg: function () {
+    var m = L.match(L.summary(S), L.readTrade(current, N).state);
+    var list = function (l) { return l.map(function (i) { return "#" + CARDS[i].n + " " + name(CARDS[i]); }).join(S.lang ? "、" : ", ") || "-"; };
+    copy(t("msg", { g: list(m.get), v: list(m.give) }), function () { toast(t("copied")); });
+  },
+  copylink: function () { copy(tradeLink(), function () { toast(t("copied")); }); },
+  copyback: function () { var b = backup(); copy(b, function () { S.backup = b; save(); render(); toast(t("copied")); }); },
+  restore: function () {
+    var v = $("#restore").value, code = L.findCode(v), b = code && L.readBackup(code, N);
+    draft.restore = v;
+    if (!b) { toast(t(code && L.readTrade(code, N) ? "isTrade" : "badBack")); return; }
+    if (!kinds(S)) { applyBackup(b); return; }
+    pending = b; render();
+  },
+  replace: function () { applyBackup(pending); },
+  cancel: function () { pending = null; draft.restore = ""; render(); },
+  shipall: function () {
+    var a = S.in, b = S.out;
+    S.out = b.map(function (v, i) { return count(v + a[i]); }); S.in = zeros(); save(); render();
+    toast(t("shipped"), function () { S.in = a; S.out = b; });
+  }
+};
+
+document.addEventListener("click", function (e) {
+  if (e.target === $("#sheet")) { $("#sheet").close(); return; } // tapped outside the open card
+  var b = e.target.closest("button");
+  if (!b) return;
+  var d = b.dataset;
+  if (b.id === "lang") { S.lang = 1 - S.lang; save(); render(); }
+  else if (d.tab || d.go) go(d.tab || d.go);
+  else if (d.act) acts[d.act]();
+  else if (d.add) change(+b.closest(".card").dataset.i, d.add, 1);
+  else if (d.step) change(+$("#sheet").dataset.i, d.step.slice(0, -2), +d.step.slice(-2));
+  else if (d.open) sheet(+d.open);
+  else if (d.rarity || d.status) {
+    if (d.rarity) rarity = d.rarity; else status = d.status;
+    b.parentNode.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b); });
+    $("#grid").innerHTML = gridHtml();
+  }
+  else if (d.person) openTrade(S.people[+d.person].code);
+  else if (d.drop) {
+    var old = S.people.slice();
+    if (S.people[+d.drop].code === current) current = null;
+    S.people.splice(+d.drop, 1); save(); render();
+    toast(t("removed"), function () { S.people = old; });
+  }
+});
+document.addEventListener("input", function (e) {
+  var id = e.target.id;
+  if (id === "q") { query = e.target.value; $("#grid").innerHTML = gridHtml(); }
+  else if (id === "paste" || id === "restore") draft[id] = e.target.value;
+  else if (id === "nick" || id === "streamer") {
+    S[id] = e.target.value; save();
+    $("#link").value = tradeLink(); $("#back").value = backup(); $("#backstate").textContent = t(backState());
+  }
+});
+$("#sheet").addEventListener("close", function () { document.body.appendChild($("#toast")); });
+// Another tab changed the cards: take its version rather than overwrite it later
+addEventListener("storage", function (e) {
+  if (e.key !== KEY || !e.newValue) return;
+  S = load();
+  if (!/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) render();
+});
+
+function fromAddress() {
+  if (location.hash.length < 2) return false;
+  var h = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname + location.search); // so a reload shows the normal page
+  openTrade(h);
+  return true;
+}
+addEventListener("hashchange", fromAddress);
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+if (!fromAddress()) render();
+})();
