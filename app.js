@@ -8,10 +8,10 @@ function zeros() { return CARDS.map(function () { return 0; }); }
 function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
 var corrupt = false, saveFailed = false;
 function load() {
-  var d = { in: zeros(), out: zeros(), nick: "", streamer: "", people: [], deals: [], backup: "", guided: false };
+  var d = { in: zeros(), out: zeros(), nick: "", streamer: "", people: [], deals: [], used: [], history: [], backup: "", guided: false };
   var raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { saveFailed = true; }
-  if (!raw) return d;
+  if (!raw) return begin(d);
   try {
     var s = JSON.parse(raw);
     ["in", "out"].forEach(function (k) { d[k] = d[k].map(function (_, i) { return count(s[k][i]); }); });
@@ -19,15 +19,35 @@ function load() {
     d.guided = !!s.guided;
     if (Array.isArray(s.people)) d.people = s.people.filter(function (p) { return p && L.readTrade(p.code, N); });
     if (Array.isArray(s.deals)) d.deals = s.deals.filter(function (p) { return p && L.readDeal(p.code, N); });
+    // ids of every 换卡单 already counted, kept even if it's removed from the list, so its link can't count twice
+    d.used = Array.isArray(s.used) ? s.used.filter(function (x) { return typeof x === "string"; }) : d.deals.filter(function (p) { return p.done; }).map(function (p) { return idOf(p.code); });
+    if (Array.isArray(s.history)) d.history = s.history.filter(function (h) { return h && Number.isInteger(h.n) && Array.isArray(h.used) && L.unpack(h.v, N); });
   } catch (e) {
     corrupt = true;
     try { localStorage.setItem(KEY + "-damaged", raw); } catch (e2) { /* nothing more to do */ }
   }
+  return begin(d);
+}
+function idOf(code) { return code.slice(3, 7); }
+// The oldest version is whatever was here before the first recorded change
+function begin(d) {
+  if (!d.history.length) d.history = [{ n: 1, at: Date.now(), what: TEXT.first, v: L.pack(d), used: d.used.slice() }];
   return d;
 }
 var S = load();
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); saveFailed = false; } catch (e) { saveFailed = true; }
+// Saves everything in one write. If any card count changed, that becomes a new version in the history.
+function save(what) {
+  var v = L.pack(S), last = S.history[0], added = v !== last.v;
+  if (added) {
+    S.history.unshift({ n: last.n + 1, at: Date.now(), what: what || "", v: v, used: S.used.slice() });
+    if (S.history.length > 500) S.history.length = 500;
+  }
+  function write() { localStorage.setItem(KEY, JSON.stringify(S)); saveFailed = false; }
+  try { write(); } catch (e) {
+    var all = S.history;
+    S.history = all.slice(0, 20); // storage full: the cards matter more than old versions
+    try { write(); } catch (e2) { saveFailed = true; S.history = added ? all.slice(1) : all; }
+  }
 }
 
 // Start every change from what is really saved, in case another tab changed it a moment ago
@@ -63,7 +83,7 @@ function toast(text, undo) {
   if (undo) el.querySelector("button").onclick = function () {
     alone(function () {
       if (stored() !== after) { fresh(); refresh(); toast(t("cantUndo")); return; } // never undo over a newer change
-      undo(); save(); refresh(); toast(t("undone"));
+      undo(); save(t("undo")); refresh(); toast(t("undone"));
     });
   };
   ($("#sheet").open ? $("#sheet") : document.body).appendChild(el); // stays visible above an open card
@@ -86,8 +106,9 @@ function change(i, k, by) {
   fresh();
   var before = S[k][i], v = count(Math.max(0, before + by));
   if (v === before) return;
-  S[k][i] = v; save(); refresh();
-  toast(t("added", { c: name(CARDS[i]), k: k === "in" ? "寄存" : "发出", v: v }), function () { S[k][i] = before; });
+  var label = k === "in" ? "寄存" : "发出";
+  S[k][i] = v; save(name(CARDS[i]) + "：" + label + " " + before + " → " + v); refresh();
+  toast(t("added", { c: name(CARDS[i]), k: label, v: v }), function () { S[k][i] = before; });
 }
 
 // ---- My cards
@@ -114,7 +135,7 @@ function gridHtml() {
 function progressHtml() {
   var h = kinds(S), sp = sum(S.in.map(function (a, i) { return L.spare(a, S.out[i]); }));
   return '<div class="progress"><b>' + h + "</b><span>" + t("collected", { n: N }) + '</span><span class="muted">' + t("missN", { n: N - h }) + " · " + t("spareN", { n: sp }) +
-    '</span></div><div class="meter"><i style="width:' + (h / N * 100) + '%"></i></div>';
+    '</span></div><div class="meter"><i style="width:' + (h / N * 100) + '%"></i></div><button class="quiet" data-act="history" style="justify-self:start;padding-left:0">↺ ' + t("history") + "</button>";
 }
 function chips(group, list, cur) {
   return '<div class="chips">' + list.map(function (k) {
@@ -167,6 +188,39 @@ function sheet(i) {
   if (!d.open) d.showModal();
   var el = f && d.querySelector('[data-step="' + f + '"]');
   if (el && !el.disabled) el.focus();
+}
+
+// ---- 修改记录
+var showing = 30;
+function when(at) {
+  var d = new Date(at), two = function (v) { return String(v).padStart(2, "0"); };
+  return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+}
+function historySheet() {
+  var d = $("#sheet"), note = d.contains($("#toast")) ? $("#toast") : null;
+  d.dataset.i = ""; d.setAttribute("aria-label", t("history"));
+  d.innerHTML = '<div class="stack"><div class="row" style="justify-content:space-between"><h2>' + t("history") + '</h2><button class="quiet" data-act="close">' + t("close") + '</button></div><p class="muted">' + t("historyWhat") + '</p><ol class="versions">' +
+    S.history.slice(0, showing).map(function (h, k) {
+      var o = L.unpack(h.v, N);
+      return "<li><div><b>" + esc(h.what) + '</b><br><span class="muted">' + when(h.at) + "<br>" + t("totals", { n: kinds(o), a: sum(o.in), b: sum(o.out) }) + "</span></div>" +
+        (k ? '<button class="btn alt" data-version="' + h.n + '">' + t("goBack") + "</button>" : '<span class="tag">' + t("now") + "</span>") + "</li>";
+    }).join("") + "</ol>" + (S.history.length > showing ? '<button class="btn alt" data-act="older">' + t("more") + "</button>" : "") + "</div>";
+  if (note) d.appendChild(note);
+  if (!d.open) d.showModal();
+}
+function goBack(n) {
+  alone(function () {
+    fresh();
+    var h = S.history.filter(function (x) { return x.n === n; })[0];
+    if (!h) { historySheet(); return; }
+    var o = L.unpack(h.v, N);
+    S.in = o.in; S.out = o.out; S.used = h.used.slice();
+    S.deals.forEach(function (p) { p.done = S.used.indexOf(idOf(p.code)) >= 0; });
+    var label = t("wentBack", { d: h.what.replace(/^回到：/, "") });
+    save(label);
+    refresh(); historySheet(); $("#sheet").scrollTop = 0;
+    toast(label);
+  });
 }
 
 // ---- Trade match
@@ -231,7 +285,7 @@ function dealView() {
 }
 function openDeal(code) {
   fresh();
-  if (!saved(code)) { S.deals.unshift({ code: code, mine: false, done: false, date: today() }); S.deals = S.deals.slice(0, 100); save(); }
+  if (!saved(code)) { S.deals.unshift({ code: code, mine: false, done: S.used.indexOf(idOf(code)) >= 0, date: today() }); S.deals = S.deals.slice(0, 100); save(); }
   tab = "match"; deal = code; current = null; linkError = "";
   render(); scrollTo(0, 0);
 }
@@ -326,7 +380,7 @@ function applyBackup(b) {
   fresh();
   var old = { in: S.in, out: S.out, nick: S.nick, streamer: S.streamer, backup: S.backup };
   S.in = b.in; S.out = b.out; S.nick = b.nick || S.nick; S.streamer = b.streamer || S.streamer; S.backup = backup();
-  pending = null; draft.restore = ""; save(); render();
+  pending = null; draft.restore = ""; save(t("restoreGo")); render();
   toast(t("restored"), function () { Object.assign(S, old); });
 }
 
@@ -390,12 +444,14 @@ var acts = {
   next: function () { if (step < GUIDE.length - 1) showStep(step + 1); else $("#guide").close(); },
   back: function () { showStep(step - 1); },
   skip: function () { $("#guide").close(); },
+  history: function () { fresh(); showing = 30; historySheet(); },
+  older: function () { showing += 50; historySheet(); },
   close: function () { $("#sheet").close(); },
   move: function () {
     fresh();
     var i = +$("#sheet").dataset.i, a = S.in[i], b = S.out[i];
     if (!a || b >= L.MAX) return;
-    S.in[i]--; S.out[i]++; save(); refresh();
+    S.in[i]--; S.out[i]++; save(name(CARDS[i]) + "：寄存 → 发出"); refresh();
     toast(t("added", { c: name(CARDS[i]), k: "发出", v: S.out[i] }), function () { S.in[i] = a; S.out[i] = b; });
   },
   compare: function () { var v = $("#paste").value; draft.paste = ""; openTrade(v); },
@@ -423,10 +479,10 @@ var acts = {
       if (p.done) { render(); toast(t("alreadyDone")); return; }
       var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.in, b = S.out;
       if (r.lack) { render(); toast(t("invalid")); return; }
-      S.in = r.in; S.out = r.out; p.done = true; save();
-      if (saveFailed) { S.in = a; S.out = b; p.done = false; render(); toast(t("notSaved")); return; }
+      S.in = r.in; S.out = r.out; p.done = true; S.used.push(x.id); save(t("usedDeal", { id: x.id, a: x.them }));
+      if (saveFailed) { S.in = a; S.out = b; p.done = false; S.used.pop(); render(); toast(t("notSaved")); return; }
       render();
-      toast(t("applied"), function () { S.in = a; S.out = b; saved(code).done = false; });
+      toast(t("applied"), function () { S.in = a; S.out = b; S.used = S.used.filter(function (u) { return u !== x.id; }); if (saved(code)) saved(code).done = false; });
     });
   },
   flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); render(); },
@@ -454,7 +510,7 @@ var acts = {
   shipall: function () {
     fresh();
     var a = S.in, b = S.out;
-    S.out = b.map(function (v, i) { return count(v + a[i]); }); S.in = zeros(); save(); render();
+    S.out = b.map(function (v, i) { return count(v + a[i]); }); S.in = zeros(); save(t("shipBtn")); render();
     toast(t("shipped"), function () { S.in = a; S.out = b; });
   }
 };
@@ -468,6 +524,7 @@ document.addEventListener("click", function (e) {
   else if (d.act) acts[d.act]();
   else if (d.add) change(+b.closest(".card").dataset.i, d.add, 1);
   else if (d.step) change(+$("#sheet").dataset.i, d.step.slice(0, -2), +d.step.slice(-2));
+  else if (d.version) goBack(+d.version);
   else if (d.open) sheet(+d.open);
   else if (d.rarity || d.status) {
     if (d.rarity) rarity = d.rarity; else status = d.status;

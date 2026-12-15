@@ -85,6 +85,10 @@ dialog { border: 0; border-radius: 20px; padding: 18px; width: min(380px, calc(1
 dialog::backdrop { background: rgba(7, 49, 48, .45); }
 dialog img { display: block; width: min(210px, 60%); margin: 0 auto; border-radius: 12px; }
 dialog img.full { width: 100%; }
+.versions { list-style: none; margin: 0; padding: 0; }
+.versions li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.versions .btn { flex: none; padding: 8px 12px; min-height: 42px; }
+.versions .tag { flex: none; }
 .step { display: grid; grid-template-columns: 1fr 46px 34px 46px; align-items: center; text-align: center; gap: 4px; }
 .step > span:first-child { text-align: left; font-weight: 600; }
 .step small { display: block; font-weight: 400; color: var(--muted); }

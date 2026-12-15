@@ -53,9 +53,16 @@ var Logic = (function () {
     return { state: st, nick: u.nick, streamer: u.streamer };
   }
 
+  // both counts for every card as plain text, used for backups and the change history
+  function pack(own) { return own.in.concat(own.out).map(function (v) { return B64[v]; }).join(""); }
+  function unpack(s, n) {
+    if (typeof s !== "string" || s.length !== n * 2) return null;
+    var v = s.split("").map(function (c) { return B64.indexOf(c); });
+    return v.indexOf(-1) >= 0 ? null : { in: v.slice(0, n), out: v.slice(n) };
+  }
   // Backup code: both counts for every card
   function backupCode(own, nick, streamer) {
-    return seal("B", own.in.concat(own.out).map(function (v) { return B64[v]; }).join(""), nick, streamer);
+    return seal("B", pack(own), nick, streamer);
   }
   function readBackup(code, n) {
     var u = unseal("B", code, n * 2);
@@ -172,6 +179,6 @@ var Logic = (function () {
   }
 
   return { MAX: MAX, TIER: TIER, missing: missing, spare: spare, summary: summary, tradeCode: tradeCode, readTrade: readTrade,
-    backupCode: backupCode, readBackup: readBackup, dealCode: dealCode, readDeal: readDeal, newId: newId, applyDeal: applyDeal, findCode: findCode, match: match, evenSwaps: evenSwaps, search: search };
+    pack: pack, unpack: unpack, backupCode: backupCode, readBackup: readBackup, dealCode: dealCode, readDeal: readDeal, newId: newId, applyDeal: applyDeal, findCode: findCode, match: match, evenSwaps: evenSwaps, search: search };
 })();
 if (typeof module !== "undefined") module.exports = Logic;
