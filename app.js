@@ -333,12 +333,14 @@ function fillList() {
     return fill.all || fill.state[i] === fill.mode || mine[i] === 3 - fill.mode; // their spares matter if I need them, and the other way round
   });
 }
+// All cards showing: same rows and sections as the streamer's poster, so circled pictures are easy to find
 function fillGrid() {
-  var l = fillList();
-  return l.length ? l.map(function (i) {
-    var c = CARDS[i];
-    return '<button data-fill="' + i + '" aria-pressed="' + (fill.state[i] === fill.mode) + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + tag(c) + "<span>" + esc(name(c)) + "</span></button>";
-  }).join("") : '<p class="empty">' + t(fill.q ? "none" : "nobody") + "</p>";
+  var l = fillList(), poster = l.length === N, last = "";
+  return l.length ? '<div class="mini pick' + (poster ? " poster" : "") + '">' + l.map(function (i) {
+    var c = CARDS[i], line = poster && c.g !== last ? '<h3 class="line">' + t(c.g) + " · " + t(L.TIER[c.g]) + "</h3>" : "";
+    last = c.g;
+    return line + '<button class="' + c.g + '" data-fill="' + i + '" aria-pressed="' + (fill.state[i] === fill.mode) + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + (poster ? "" : tag(c)) + "<span>" + esc(name(c)) + "</span></button>";
+  }).join("") + "</div>" : '<p class="empty">' + t(fill.q ? "none" : "nobody") + "</p>";
 }
 function fillCount(m) { return fill.state.filter(function (v) { return v === m; }).length; }
 function fillModes() {
@@ -350,11 +352,11 @@ function fillView() {
   return '<div class="stack"><section class="panel"><h2>' + t("fillStart") + "</h2><label>" + t("theirNick") + '<input id="fillnick" maxlength="30" value="' + esc(fill.nick) + '"></label></section>' +
     '<div class="tools"><div class="chips modes">' + fillModes() + '</div><input type="search" id="fillq" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(fill.q) + '" autocomplete="off"></div>' +
     '<div class="row" style="justify-content:end"><button class="quiet" data-act="fillall">' + t(fill.all ? "onlyMine" : "showAll") + "</button></div>" +
-    '<div class="mini" id="fillgrid">' + fillGrid() + '</div><div class="dock"><button class="btn alt" data-act="fillcancel">' + t("cancel") + '</button><button class="btn" data-act="filldone">' + t("fillDone") + "</button></div></div>";
+    '<div id="fillgrid">' + fillGrid() + '</div><div class="dock"><button class="btn alt" data-act="fillcancel">' + t("cancel") + '</button><button class="btn" data-act="filldone">' + t("fillDone") + "</button></div></div>";
 }
 function startFill(p) { // p = a person already filled in, to correct them
   var r = p && L.readTrade(p.code, N);
-  fill = { nick: r ? r.nick : "", state: r ? r.state : zeros(), mode: 2, all: false, q: "", old: p ? p.code : null };
+  fill = { nick: r ? r.nick : "", state: r ? r.state : zeros(), mode: 2, all: true, q: "", old: p ? p.code : null };
   tab = "match"; render(); scrollTo(0, 0);
 }
 function filledBy(code) { return S.people.filter(function (p) { return p.code === code && p.filled; })[0]; }

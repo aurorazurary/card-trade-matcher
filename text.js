@@ -9,6 +9,7 @@ var TEXT = {
   close: "关闭", cancel: "取消", remove: "删除",
 
   pasteTitle: "粘贴链接", compare: "打开", badLink: "链接不完整", isBackup: "这是备份码",
+  error: "错误", vague: "迷漫", disorder: "紊乱", chaos: "混沌",
   fillStart: "帮对方填", fillSpare: "对方有多的", fillNeed: "对方缺的", onlyMine: "只看有关的", showAll: "显示全部", fillDone: "配对", fillEdit: "修改", fillNone: "还没选卡",
   saved: "看过的人", someone: "对方", me: "我",
   emptyMine: "还没有你的卡", addCards: "添加卡片", restoreGo: "恢复备份",
