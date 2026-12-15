@@ -460,7 +460,7 @@ function placeGuide() {
   if (!d.open) return;
   var at = GUIDE[step].at && $(GUIDE[step].at), ring = d.querySelector(".ring"), tip = d.querySelector(".tip"), h = tip.offsetHeight, w = tip.offsetWidth;
   if (!at) {
-    ring.style.cssText = "left:50%;top:50%;width:0;height:0;border:0";
+    ring.style.cssText = "left:50%;top:50%;width:0;height:0";
     tip.style.cssText = "left:" + (innerWidth - w) / 2 + "px;top:" + (innerHeight - h) / 2 + "px";
     return;
   }
@@ -655,6 +655,8 @@ $("#main").addEventListener("wheel", function (e) {
   wheeled += e.deltaY;
   if (Math.abs(wheeled) >= 40) { zoom(cols + (wheeled > 0 ? 1 : -1), e.target.closest(".card")); wheeled = 0; }
 }, { passive: false });
+addEventListener("keydown", function (e) { if (e.key === "Tab") document.documentElement.classList.add("keys"); });
+addEventListener("pointerdown", function () { document.documentElement.classList.remove("keys"); });
 // Another tab changed the cards: take its version rather than overwrite it later
 addEventListener("storage", function (e) {
   if (e.key !== KEY || !e.newValue) return;

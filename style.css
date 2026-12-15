@@ -6,12 +6,15 @@
   --rare-ink: #43308a; --top: #ffd6e6; --top-ink: #86204f;
   --shadow: 0 1px 2px rgba(7, 49, 48, .06), 0 6px 18px rgba(7, 49, 48, .07);
 }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; border-radius: 10px; touch-action: manipulation; }
-:focus-visible { outline: 3px solid var(--teal-600); outline-offset: 2px; }
+/* no blue shade or outline on tap; the outline is only for people moving around with the Tab key */
+:focus { outline: 0; }
+.keys :focus-visible { outline: 3px solid var(--teal-600); outline-offset: 2px; }
+button, .card, .mini { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 h1, h2, h3 { color: var(--teal-900); line-height: 1.25; margin: 0; text-wrap: balance; }
 h1 { font-size: 1.2rem; }
 h2 { font-size: 1.15rem; }
@@ -113,7 +116,7 @@ dialog.small::backdrop { background: rgba(7, 49, 48, .18); }
 .step button:disabled { background: #edf4f1; color: #8aa09a; }
 #guide { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
 #guide::backdrop { background: none; }
-#guide .ring { position: absolute; border: 3px solid var(--aqua-400); border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(7, 49, 48, .62); pointer-events: none; }
+#guide .ring { position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(7, 49, 48, .62); pointer-events: none; }
 #guide .tip { position: absolute; width: min(360px, calc(100vw - 24px)); background: var(--surface); border-radius: 18px; padding: 16px 18px; display: grid; gap: 8px; }
 #guide .gap { flex: 1; }
 #guide .quiet { padding-left: 0; }
