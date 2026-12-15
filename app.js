@@ -126,7 +126,7 @@ function zoom(n, el) { // el = the card that should stay where it is on screen
   el = el || [].filter.call(document.querySelectorAll(".card"), function (c) { return c.getBoundingClientRect().bottom > edge + 20; })[0];
   var y = el && el.getBoundingClientRect().top;
   cols = n; applyCols();
-  if (el && scrollY > 0) scrollBy(0, el.getBoundingClientRect().top - y);
+  if (el) scrollBy(0, el.getBoundingClientRect().top - y);
   try { localStorage.setItem(KEY + "-cols", cols); } catch (e) { /* only a preference */ }
 }
 function shown() {
@@ -564,7 +564,11 @@ var acts = {
 document.addEventListener("click", function (e) {
   if (e.target === $("#sheet")) { $("#sheet").close(); return; } // tapped outside the open card
   var b = e.target.closest("button");
-  if (!b) { if (e.target.closest(".tiny .card")) toast(t("tooSmall")); return; }
+  if (!b) { // tapping a zoomed-out card zooms in on it
+    var small = e.target.closest(".tiny .card");
+    if (small) zoom(4, small);
+    return;
+  }
   var d = b.dataset;
   if (d.tab || d.go) go(d.tab || d.go);
   else if (d.act) acts[d.act]();
