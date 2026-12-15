@@ -104,10 +104,11 @@ function changeTrade(i, by) { // how many of this card can be traded, up to all 
 
 // ---- My cards
 function cardHtml(c) {
-  var i = c.n - 1, v = S.have[i], label = esc(name(c));
+  // under 可换 the number is how many can be traded, look only (⋯ changes it)
+  var i = c.n - 1, look = status === "spare", v = look ? spare(i) : S.have[i], label = esc(name(c));
   return '<article class="card' + (v ? "" : " none") + (v > 1 ? " many" : "") + '" data-i="' + i + '"><div class="pic"><img src="' + pic(c) + '" alt="' + label + '" loading="lazy">' +
     '<button class="more" data-open="' + i + '" aria-label="' + t("edit") + " " + label + '"><span>⋯</span></button>' +
-    '<div class="count"><button data-add="-1" aria-label="' + label + ' −1"' + (v ? "" : " disabled") + ">−</button><b>" + v + '</b><button data-add="+1" aria-label="' + label + ' +1">+</button></div>' +
+    (look ? '<div class="count look"><b>' + v + "</b></div>" : '<div class="count"><button data-add="-1" aria-label="' + label + ' −1"' + (v ? "" : " disabled") + ">−</button><b>" + v + '</b><button data-add="+1" aria-label="' + label + ' +1">+</button></div>') +
     '</div><div class="name">' + label + "</div></article>";
 }
 // ---- zoom: how many cards per line. Remembered on this device, apart from the cards
