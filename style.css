@@ -85,6 +85,12 @@ dialog img { display: block; width: min(210px, 60%); margin: 0 auto; border-radi
 .step small { display: block; font-weight: 400; color: var(--muted); }
 .step button { height: 46px; font-size: 1.4rem; background: var(--mint-100); color: var(--teal-950); }
 .step button:disabled { background: #edf4f1; color: #8aa09a; }
+#guide { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
+#guide::backdrop { background: none; }
+#guide .ring { position: absolute; border: 3px solid var(--aqua-400); border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(7, 49, 48, .62); pointer-events: none; }
+#guide .tip { position: absolute; width: min(360px, calc(100vw - 24px)); background: var(--surface); border-radius: 18px; padding: 16px 18px; display: grid; gap: 8px; }
+#guide .gap { flex: 1; }
+#guide .quiet { padding-left: 0; }
 #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 9; background: var(--teal-950); color: #fff; border-radius: 14px; padding: 10px 16px; display: none; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); font-size: .92rem; }
 #toast.show { display: flex; }
 #toast button { color: var(--mint-100); font-weight: 600; padding: 6px 10px; min-height: 40px; flex: none; margin: -6px -8px -6px 0; }

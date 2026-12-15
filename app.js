@@ -8,7 +8,7 @@ function zeros() { return CARDS.map(function () { return 0; }); }
 function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
 var corrupt = false, saveFailed = false;
 function load() {
-  var d = { in: zeros(), out: zeros(), nick: "", streamer: "", lang: /^zh/i.test(navigator.language) ? 1 : 0, people: [], backup: "", helped: false };
+  var d = { in: zeros(), out: zeros(), nick: "", streamer: "", people: [], backup: "", guided: false };
   var raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { saveFailed = true; }
   if (!raw) return d;
@@ -16,8 +16,7 @@ function load() {
     var s = JSON.parse(raw);
     ["in", "out"].forEach(function (k) { d[k] = d[k].map(function (_, i) { return count(s[k][i]); }); });
     ["nick", "streamer", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
-    d.lang = s.lang === 1 ? 1 : 0;
-    d.helped = !!s.helped;
+    d.guided = !!s.guided;
     if (Array.isArray(s.people)) d.people = s.people.filter(function (p) { return p && L.readTrade(p.code, N); });
   } catch (e) {
     corrupt = true;
@@ -30,22 +29,21 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); saveFailed = false; } catch (e) { saveFailed = true; }
 }
 
-var tab = "cards", query = "", rarity = "all", status = "all", helpOpen = false;
+var tab = "cards", query = "", rarity = "all", status = "all";
 var current = null, linkError = "", pending = null, draft = { paste: "", restore: "" };
 
 // ---- helpers
 function t(k, v) {
-  var s = TEXT[k][S.lang];
+  var s = TEXT[k];
   return v ? s.replace(/\{(\w+)\}/g, function (_, x) { return v[x]; }) : s;
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
-function name(c) { return (S.lang ? c.zh : c.en) + (c.u === 1 ? "?" : ""); }
-function other(c) { return S.lang ? c.en : c.zh; }
+function name(c) { return c.zh + (c.u === 1 ? "？" : ""); }
 function pic(c) { return "cards/" + String(c.n).padStart(3, "0") + ".webp"; }
 function have(i) { return S.in[i] + S.out[i] > 0; }
 function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
 function kinds(o) { return o.in.filter(function (v, i) { return v + o.out[i] > 0; }).length; }
-function tag(c) { return '<span class="tag ' + L.TIER[c.g] + '">' + t(c.g) + "</span>"; }
+function tag(c) { return '<span class="tag ' + L.TIER[c.g] + '">' + t(L.TIER[c.g]) + "</span>"; }
 
 var toastTimer;
 function toast(text, undo) {
@@ -80,14 +78,14 @@ function cardHtml(c) {
   var i = c.n - 1, a = S.in[i], b = S.out[i], sp = L.spare(a, b);
   return '<article class="card' + (a + b ? "" : " none") + '" data-i="' + i + '"><button class="pic" data-open="' + i + '" aria-label="' + esc(name(c)) + '">' +
     '<img src="' + pic(c) + '" alt="" loading="lazy">' + (c.g !== "error" ? tag(c) : "") + (sp ? '<span class="tag spare">' + t("canTrade", { n: sp }) + "</span>" : "") + "</button>" +
-    '<div class="name">' + esc(name(c)) + "<small>" + c.n + " · " + esc(other(c)) + "</small></div>" +
+    '<div class="name">' + esc(name(c)) + "<small>" + c.n + " 号</small></div>" +
     '<div class="counts"><button data-add="in" class="' + (a ? "on" : "") + '">寄存 <b>' + a + '</b></button>' +
     '<button data-add="out" class="out' + (b ? " on" : "") + '">发出 <b>' + b + "</b></button></div></article>";
 }
 function shown() {
   return L.search(CARDS, query).filter(function (c) {
     var i = c.n - 1;
-    if (rarity !== "all" && c.g !== rarity) return false;
+    if (rarity !== "all" && L.TIER[c.g] !== rarity) return false;
     return status === "all" || (status === "owned" && have(i)) || (status === "missing" && !have(i)) ||
       (status === "spare" && L.spare(S.in[i], S.out[i]) > 0) || (status === "unsure" && !!c.u);
   });
@@ -108,10 +106,8 @@ function chips(group, list, cur) {
 }
 function cardsView() {
   return '<div class="stack"><section class="stack" id="progress" style="gap:8px">' + progressHtml() + "</section>" +
-    (!S.helped || helpOpen ? '<div class="note"><span>' + t("help") + '</span><button data-act="gotit">' + t("gotit") + "</button></div>"
-      : '<button class="quiet" data-act="help" style="justify-self:start;padding-left:0">ⓘ ' + t("how") + "</button>") +
     '<div class="tools"><input type="search" id="q" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(query) + '" autocomplete="off">' +
-    chips("rarity", ["all", "error", "vague", "disorder", "chaos"], rarity) + chips("status", ["all", "owned", "missing", "spare", "unsure"], status) + "</div>" +
+    chips("rarity", ["all", "top", "rare", "common"], rarity) + chips("status", ["all", "owned", "missing", "spare", "unsure"], status) + "</div>" +
     '<div class="grid" id="grid">' + gridHtml() + "</div></div>";
 }
 // Updates cards in place, so the page doesn't jump while tapping through 50 of them
@@ -145,8 +141,8 @@ function sheet(i) {
   var note = d.contains($("#toast")) ? $("#toast") : null;
   d.dataset.i = i;
   d.setAttribute("aria-label", name(c));
-  d.innerHTML = '<div class="stack"><img src="' + pic(c) + '" alt=""><div><h2>' + esc(name(c)) + '</h2><p class="muted">' + c.n + " · " + esc(other(c)) + "</p></div>" +
-    '<div class="row">' + tag(c) + '<span class="muted">' + t(L.TIER[c.g]) + (c.g === "error" ? "" : c.g === "chaos" ? " · 2:100" : " · 8:100") + "</span></div>" +
+  d.innerHTML = '<div class="stack"><img src="' + pic(c) + '" alt=""><div><h2>' + esc(name(c)) + '</h2><p class="muted">' + c.n + " 号</p></div>" +
+    '<div class="row">' + tag(c) + (c.g === "error" ? "" : '<span class="muted">' + (c.g === "chaos" ? "2:100" : "8:100") + "</span>") + "</div>" +
     (c.u ? '<p class="muted">' + t(c.u === 1 ? "guess" : "unknown") + "</p>" : "") +
     step("in", "寄存", "depositHint", a) + step("out", "发出", "shippedHint", b) + '<p class="muted">' + (sp ? t("canTrade", { n: sp }) : t("noTrade")) + "</p>" +
     '<div class="row"><button class="btn alt" data-act="move"' + (a ? "" : " disabled") + ">" + t("moveOne") + '</button><button class="btn" data-act="close">' + t("close") + "</button></div></div>";
@@ -158,8 +154,8 @@ function sheet(i) {
 
 // ---- Trade match
 function mini(list) {
-  var order = { chaos: 0, vague: 1, disorder: 2, error: 3 };
-  return '<div class="mini">' + list.slice().sort(function (a, b) { return order[CARDS[a].g] - order[CARDS[b].g] || a - b; }).map(function (i) {
+  var order = { top: 0, rare: 1, common: 2 };
+  return '<div class="mini">' + list.slice().sort(function (a, b) { return order[L.TIER[CARDS[a].g]] - order[L.TIER[CARDS[b].g]] || a - b; }).map(function (i) {
     var c = CARDS[i];
     return '<button data-open="' + i + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + (c.g !== "error" ? tag(c) + " " : "") + esc(name(c)) + "</button>";
   }).join("") + "</div>";
@@ -186,7 +182,7 @@ function comparison(them) {
 function matchView() {
   var them = current && L.readTrade(current, N);
   var h = '<div class="stack">' + (linkError ? '<p class="note warn">' + t(linkError) + "</p>" : "") + (them ? comparison(them) : "");
-  h += '<section class="panel"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pastePh") + '" placeholder="' + t("pastePh") + '">' + esc(draft.paste) +
+  h += '<section class="panel" id="pastebox"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pastePh") + '" placeholder="' + t("pastePh") + '">' + esc(draft.paste) +
     '</textarea><div><button class="btn" data-act="compare">' + t("compare") + "</button></div></section>";
   if (S.people.length) h += '<section class="panel"><h2>' + t("saved") + "</h2>" + S.people.map(function (p, k) {
     var r = L.readTrade(p.code, N);
@@ -225,12 +221,12 @@ function backup() { return L.backupCode(S, S.nick, S.streamer); }
 function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
 function shareView() {
   var local = /^(localhost$|127\.|\[::1\])/.test(location.hostname) || location.protocol === "file:", dep = sum(S.in);
-  return '<div class="two"><div class="stack"><section class="panel"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' + t("streamer") +
+  return '<div class="two"><div class="stack"><section class="panel" id="linkbox"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' + t("streamer") +
     '<input id="streamer" maxlength="30" value="' + esc(S.streamer) + '"></label><p class="muted">' + t("optional") + "</p>" +
     '<textarea id="link" readonly aria-label="' + t("linkTitle") + '">' + esc(tradeLink()) + '</textarea><div><button class="btn" data-act="copylink">' + t("copyLink") + "</button></div>" +
     (local ? '<p class="note">' + t("localOnly") + "</p>" : "") + '<p class="muted">' + t("linkWhat") + "</p></section>" +
     (dep ? '<section class="panel"><h2>' + t("shipTitle") + '</h2><p class="muted">' + t("shipWhat", { n: dep }) + '</p><div><button class="btn alt" data-act="shipall">' + t("shipBtn") + "</button></div></section>" : "") + "</div>" +
-    '<div class="stack"><section class="panel"><h2>' + t("backTitle") + '</h2><p class="muted">' + t("backWhat") + '</p><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
+    '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p class="muted">' + t("backWhat") + '</p><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
     '</textarea><div><button class="btn" data-act="copyback">' + t("copyBack") + "</button></div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
     (pending ? '<p class="note">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
@@ -245,9 +241,6 @@ function applyBackup(b) {
 
 // ---- page
 function render() {
-  document.documentElement.lang = S.lang ? "zh-CN" : "en";
-  $("h1").textContent = t("title");
-  $("#lang").textContent = S.lang ? "English" : "中文";
   document.querySelectorAll("nav button").forEach(function (b) {
     b.textContent = t(b.dataset.tab);
     if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -258,9 +251,54 @@ function render() {
 }
 function go(k) { tab = k; linkError = ""; pending = null; render(); scrollTo(0, 0); }
 
+// ---- 使用说明: walks through the real page, circling one thing at a time
+var step = 0, before = null;
+function startGuide() {
+  before = { tab: tab, query: query, rarity: rarity, status: status, y: scrollY };
+  query = ""; rarity = status = "all"; // so there is always a card to point at
+  render();
+  showStep(0);
+}
+function showStep(k) {
+  step = k;
+  var g = GUIDE[k], d = $("#guide"), last = k === GUIDE.length - 1;
+  if (g.tab && g.tab !== tab) { tab = g.tab; render(); }
+  d.innerHTML = '<div class="ring"></div><div class="tip"><p class="muted">' + (k + 1) + " / " + GUIDE.length + "</p><h2>" + g.title + "</h2><p>" + g.text + '</p><div class="row">' +
+    (last ? "" : '<button class="quiet" data-act="skip">' + t("skip") + "</button>") + '<span class="gap"></span>' + (k ? '<button class="btn alt" data-act="back">' + t("back") + "</button>" : "") +
+    '<button class="btn" data-act="next">' + t(last ? "done" : k ? "next" : "start") + "</button></div></div>";
+  if (!d.open) d.showModal();
+  var at = g.at && $(g.at);
+  if (at) at.scrollIntoView({ block: at.offsetHeight > innerHeight * .45 ? "start" : "center" });
+  placeGuide();
+  d.querySelector('[data-act="next"]').focus({ preventScroll: true });
+}
+function placeGuide() {
+  var d = $("#guide");
+  if (!d.open) return;
+  var at = GUIDE[step].at && $(GUIDE[step].at), ring = d.querySelector(".ring"), tip = d.querySelector(".tip"), h = tip.offsetHeight, w = tip.offsetWidth;
+  if (!at) {
+    ring.style.cssText = "left:50%;top:50%;width:0;height:0;border:0";
+    tip.style.cssText = "left:" + (innerWidth - w) / 2 + "px;top:" + (innerHeight - h) / 2 + "px";
+    return;
+  }
+  var r = at.getBoundingClientRect(), top = Math.max(r.top - 6, 4), end = Math.min(r.bottom + 6, innerHeight - 4);
+  var y = end + 12 + h <= innerHeight - 8 ? end + 12 : top - 12 - h >= 8 ? top - 12 - h : innerHeight - h - 8;
+  ring.style.cssText = "left:" + (r.left - 6) + "px;top:" + top + "px;width:" + (r.width + 12) + "px;height:" + (end - top) + "px";
+  tip.style.cssText = "top:" + y + "px;left:" + Math.max(12, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 12)) + "px";
+}
+addEventListener("resize", placeGuide);
+addEventListener("scroll", placeGuide, { passive: true });
+$("#guide").addEventListener("close", function () { // finished, skipped or Esc: back to where they were
+  S.guided = true; save();
+  tab = before.tab; query = before.query; rarity = before.rarity; status = before.status;
+  render(); scrollTo(0, before.y);
+});
+
 var acts = {
-  gotit: function () { S.helped = true; helpOpen = false; save(); render(); },
-  help: function () { helpOpen = true; render(); },
+  guide: function () { startGuide(); },
+  next: function () { if (step < GUIDE.length - 1) showStep(step + 1); else $("#guide").close(); },
+  back: function () { showStep(step - 1); },
+  skip: function () { $("#guide").close(); },
   close: function () { $("#sheet").close(); },
   move: function () {
     var i = +$("#sheet").dataset.i, a = S.in[i], b = S.out[i];
@@ -271,7 +309,7 @@ var acts = {
   compare: function () { var v = $("#paste").value; draft.paste = ""; openTrade(v); },
   copymsg: function () {
     var m = L.match(L.summary(S), L.readTrade(current, N).state);
-    var list = function (l) { return l.map(function (i) { return "#" + CARDS[i].n + " " + name(CARDS[i]); }).join(S.lang ? "、" : ", ") || "-"; };
+    var list = function (l) { return l.map(function (i) { return "#" + CARDS[i].n + " " + name(CARDS[i]); }).join("、") || "-"; };
     copy(t("msg", { g: list(m.get), v: list(m.give) }), function () { toast(t("copied")); });
   },
   copylink: function () { copy(tradeLink(), function () { toast(t("copied")); }); },
@@ -297,8 +335,7 @@ document.addEventListener("click", function (e) {
   var b = e.target.closest("button");
   if (!b) return;
   var d = b.dataset;
-  if (b.id === "lang") { S.lang = 1 - S.lang; save(); render(); }
-  else if (d.tab || d.go) go(d.tab || d.go);
+  if (d.tab || d.go) go(d.tab || d.go);
   else if (d.act) acts[d.act]();
   else if (d.add) change(+b.closest(".card").dataset.i, d.add, 1);
   else if (d.step) change(+$("#sheet").dataset.i, d.step.slice(0, -2), +d.step.slice(-2));
@@ -343,4 +380,5 @@ function fromAddress() {
 addEventListener("hashchange", fromAddress);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
 if (!fromAddress()) render();
+if (!S.guided) startGuide();
 })();

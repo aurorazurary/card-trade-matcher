@@ -1,16 +1,16 @@
-# Card Trade Matcher · 换卡匹配
+# 换卡匹配 · Card Trade Matcher
 
-Keep track of your cards and see what you can swap with someone by opening their link.
+记下你有哪些卡，打开别人的链接，就能看到你们可以换什么。
 
-**Site:** https://aurorazurary.github.io/card-trade-matcher/
+**网址：** https://aurorazurary.github.io/card-trade-matcher/
 
-- **寄存 / 发出:** 寄存 copies are still with the streamer, 发出 copies have been sent to you. Only 寄存 duplicates are offered for trade.
-- **Search** in English, 中文 or pinyin. Typos and partial names work.
-- **Trade link:** shows which cards you're missing and which you can trade, plus a nickname and streamer if you add them. It doesn't show how many copies you have.
-- **Backup code:** restores your cards, or moves them to another browser.
+- **寄存 / 发出：** 寄存＝还在主播那里，发出＝已经寄给你。只有寄存的重复卡会拿来交换。
+- **搜索：** 支持中文、英文、拼音和编号，打错字或只打一半也能找到。
+- **换卡链接：** 只显示你缺的卡和可换的卡，以及你自己填的昵称和主播，不显示数量。
+- **备份码：** 可以恢复全部卡片，或转到别的浏览器。
 
-Your cards are saved only in your own browser. There is no account, server or tracking.
+卡片只保存在你自己的浏览器里，没有账号、服务器或追踪。
 
 Plain HTML, CSS and JavaScript: open `index.html` to run it.
 
-This is an unofficial fan tool. The card pictures come from the seller's poster and belong to their owners.
+非官方爱好者工具。卡图来自卖家海报，版权归原作者所有。
