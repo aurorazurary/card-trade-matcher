@@ -1,20 +1,24 @@
 (function () {
 "use strict";
-var N = CARDS.length, KEY = "card-trade-v1", L = Logic;
+var N = CARDS.length, KEY = "card-trade-v2", OLD = "card-trade-v1", L = Logic;
 var $ = function (s) { return document.querySelector(s); };
 
 // ---- saved data (this browser only)
 function zeros() { return CARDS.map(function () { return 0; }); }
+function ones() { return CARDS.map(function () { return 1; }); }
 function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
 var corrupt = false, saveFailed = false;
 function load() {
-  var d = { in: zeros(), out: zeros(), nick: "", streamer: "", people: [], deals: [], used: [], backup: "", guided: false };
+  var d = { have: zeros(), keep: ones(), nick: "", streamer: "", people: [], deals: [], used: [], backup: "", guided: false };
   var raw = null;
-  try { raw = localStorage.getItem(KEY); } catch (e) { saveFailed = true; }
+  // the old version's data is only read, never changed, so it stays as a spare copy
+  try { raw = localStorage.getItem(KEY) || localStorage.getItem(OLD); } catch (e) { saveFailed = true; }
   if (!raw) return d;
   try {
     var s = JSON.parse(raw);
-    ["in", "out"].forEach(function (k) { d[k] = d[k].map(function (_, i) { return count(s[k][i]); }); });
+    if (!s.have) Object.assign(s, L.fromOld(zeros().map(function (_, i) { return count(s.in[i]); }), zeros().map(function (_, i) { return count(s.out[i]); })));
+    d.have = d.have.map(function (_, i) { return count(s.have[i]); });
+    d.keep = d.keep.map(function (_, i) { return Math.max(1, count(s.keep[i])); });
     ["nick", "streamer", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
     d.guided = !!s.guided;
     if (Array.isArray(s.people)) d.people = s.people.filter(function (p) { return p && L.readTrade(p.code, N); });
@@ -54,9 +58,10 @@ function t(k, v) {
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
 function name(c) { return c.zh; }
 function pic(c) { return "cards/" + String(c.n).padStart(3, "0") + ".webp"; }
-function have(i) { return S.in[i] + S.out[i] > 0; }
+function have(i) { return S.have[i] > 0; }
+function spare(i) { return L.spare(S.have[i], S.keep[i]); }
 function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
-function kinds(o) { return o.in.filter(function (v, i) { return v + o.out[i] > 0; }).length; }
+function kinds(o) { return o.have.filter(Boolean).length; }
 function tag(c) { return '<span class="tag ' + L.TIER[c.g] + '">' + t(L.TIER[c.g]) + "</span>"; }
 
 var toastTimer;
@@ -88,35 +93,61 @@ function copy(text, done) {
 }
 function change(i, k, by) {
   fresh();
-  var before = S[k][i], v = count(Math.max(0, before + by));
+  var before = S[k][i], v = count(Math.max(k === "keep" ? 1 : 0, before + by));
   if (v === before) return;
   S[k][i] = v; save(); refresh();
-  toast(t("added", { c: name(CARDS[i]), k: k === "in" ? "寄存" : "发出", v: v }), function () { S[k][i] = before; });
+  toast(t("added", { c: name(CARDS[i]), k: t(k === "keep" ? "keepN" : "haveN"), v: v }), function () { S[k][i] = before; });
 }
 
 // ---- My cards
 function cardHtml(c) {
-  var i = c.n - 1, a = S.in[i], b = S.out[i], sp = L.spare(a, b);
-  return '<article class="card' + (a + b ? "" : " none") + '" data-i="' + i + '"><button class="pic" data-open="' + i + '" aria-label="' + esc(name(c)) + '">' +
-    '<img src="' + pic(c) + '" alt="" loading="lazy">' + (c.g !== "error" ? tag(c) : "") + (sp ? '<span class="tag spare">' + t("canTrade", { n: sp }) + "</span>" : "") + "</button>" +
-    '<div class="name">' + esc(name(c)) + "</div>" +
-    '<div class="counts"><button data-add="in" class="' + (a ? "on" : "") + '">寄存 <b>' + a + '</b></button>' +
-    '<button data-add="out" class="out' + (b ? " on" : "") + '">发出 <b>' + b + "</b></button></div></article>";
+  var i = c.n - 1, v = S.have[i], label = esc(name(c));
+  return '<article class="card' + (v ? "" : " none") + (v > 1 ? " many" : "") + '" data-i="' + i + '"><div class="pic"><img src="' + pic(c) + '" alt="' + label + '" loading="lazy">' +
+    '<button class="more" data-open="' + i + '" aria-label="' + t("edit") + " " + label + '"><span>⋯</span></button>' +
+    '<div class="count"><button data-add="-1" aria-label="' + label + ' −1"' + (v ? "" : " disabled") + ">−</button><b>" + v + '</b><button data-add="+1" aria-label="' + label + ' +1">+</button></div>' +
+    (S.keep[i] > 1 ? '<span class="kept">' + t("keepTag", { n: S.keep[i] }) + "</span>" : "") + '</div><div class="name">' + label + "</div></article>";
+}
+// ---- zoom: how many cards per line. Remembered on this device, apart from the cards
+var MINCOLS = 2, MAXCOLS = 10, cols = 0;
+try { cols = +localStorage.getItem(KEY + "-cols"); } catch (e) { /* the default is fine */ }
+if (!(cols >= MINCOLS && cols <= MAXCOLS)) cols = innerWidth < 600 ? 3 : 6;
+// More than 4 per line on a phone: the buttons would be too small to hit, so look only
+function tiny() { return cols > 4 && Math.min(innerWidth - 32, 1060) / cols < 110; }
+function applyCols() {
+  var g = $("#grid");
+  if (!g) return;
+  g.style.setProperty("--cols", cols); g.classList.toggle("tiny", tiny());
+  $("[data-act=zoomout]").disabled = cols >= MAXCOLS; $("[data-act=zoomin]").disabled = cols <= MINCOLS;
+}
+function zoom(n, el) { // el = the card that should stay where it is on screen
+  n = Math.max(MINCOLS, Math.min(MAXCOLS, n));
+  if (n === cols || !$("#grid")) return;
+  var edge = $(".tools").getBoundingClientRect().bottom;
+  el = el || [].filter.call(document.querySelectorAll(".card"), function (c) { return c.getBoundingClientRect().bottom > edge + 20; })[0];
+  var y = el && el.getBoundingClientRect().top;
+  cols = n; applyCols();
+  if (el && scrollY > 0) scrollBy(0, el.getBoundingClientRect().top - y);
+  try { localStorage.setItem(KEY + "-cols", cols); } catch (e) { /* only a preference */ }
 }
 function shown() {
   return L.search(CARDS, query).filter(function (c) {
     var i = c.n - 1;
     if (rarity !== "all" && L.TIER[c.g] !== rarity) return false;
     return status === "all" || (status === "owned" && have(i)) || (status === "missing" && !have(i)) ||
-      (status === "spare" && L.spare(S.in[i], S.out[i]) > 0);
+      (status === "spare" && spare(i) > 0);
   });
 }
 function gridHtml() {
-  var l = shown();
-  return l.length ? l.map(cardHtml).join("") : '<p class="empty">' + t("none") + "</p>";
+  var l = shown(), last = "";
+  if (!l.length) return '<p class="empty">' + t("none") + "</p>";
+  return l.map(function (c) {
+    var k = L.TIER[c.g], line = !query.trim() && k !== last ? '<h3 class="line">' + t(k) + "</h3>" : ""; // a line before each rarity
+    last = k;
+    return line + cardHtml(c);
+  }).join("");
 }
 function progressHtml() {
-  var h = kinds(S), sp = sum(S.in.map(function (a, i) { return L.spare(a, S.out[i]); }));
+  var h = kinds(S), sp = sum(S.have.map(function (_, i) { return spare(i); }));
   return '<div class="progress"><b>' + h + "</b><span>" + t("collected", { n: N }) + '</span><span class="muted">' + t("missN", { n: N - h }) + " · " + t("spareN", { n: sp }) +
     '</span></div><div class="meter"><i style="width:' + (h / N * 100) + '%"></i></div>';
 }
@@ -128,7 +159,7 @@ function chips(group, list, cur) {
 function cardsView() {
   return '<div class="stack"><section class="stack" id="progress" style="gap:8px">' + progressHtml() + "</section>" +
     '<div class="tools"><input type="search" id="q" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(query) + '" autocomplete="off">' +
-    chips("rarity", ["all", "top", "rare", "common"], rarity) + chips("status", ["all", "owned", "missing", "spare"], status) + "</div>" +
+    '<div class="line2">' + chips("rarity", ["all", "top", "rare", "common"], rarity) + '<div id="zoom"><button data-act="zoomout">' + t("zoomOut") + '</button><button data-act="zoomin">' + t("zoomIn") + "</button></div></div>" + chips("status", ["all", "owned", "missing", "spare"], status) + "</div>" +
     '<div class="grid" id="grid">' + gridHtml() + "</div></div>";
 }
 // Updates cards in place, so the page doesn't jump while tapping through 50 of them
@@ -141,22 +172,21 @@ function refresh() {
       box.innerHTML = cardHtml(CARDS[+el.dataset.i]);
       var fresh = box.firstChild;
       if (fresh.outerHTML === el.outerHTML) return;
-      var f = el.contains(document.activeElement) && document.activeElement.dataset.add;
-      var p = el.querySelector(".pic");
+      var f = el.contains(document.activeElement) && document.activeElement.dataset.add, kept = el.querySelector(".kept"), now = fresh.querySelector(".kept");
       el.className = fresh.className;
-      p.querySelectorAll(".tag").forEach(function (x) { x.remove(); });
-      fresh.querySelectorAll(".pic .tag").forEach(function (x) { p.appendChild(x); });
-      el.querySelector(".counts").replaceWith(fresh.querySelector(".counts"));
+      if (kept) kept.remove();
+      if (now) el.querySelector(".pic").appendChild(now);
+      el.querySelector(".count").replaceWith(fresh.querySelector(".count"));
       if (f) el.querySelector('[data-add="' + f + '"]').focus({ preventScroll: true });
     });
   }
   if ($("#sheet").open && $("#sheet").dataset.i) sheet(+$("#sheet").dataset.i);
 }
 function sheet(i) {
-  var c = CARDS[i], a = S.in[i], b = S.out[i], sp = L.spare(a, b), d = $("#sheet");
+  var c = CARDS[i], sp = spare(i), d = $("#sheet");
   var f = d.contains(document.activeElement) && document.activeElement.dataset.step;
-  function step(k, label, hint, v) {
-    return '<div class="step"><span>' + label + "<small>" + t(hint) + '</small></span><button data-step="' + k + '-1" aria-label="' + label + ' −1"' + (v ? "" : " disabled") + ">−</button><b>" + v +
+  function step(k, label, hint, v, min) {
+    return '<div class="step"><span>' + label + "<small>" + t(hint) + '</small></span><button data-step="' + k + '-1" aria-label="' + label + ' −1"' + (v > min ? "" : " disabled") + ">−</button><b>" + v +
       '</b><button data-step="' + k + '+1" aria-label="' + label + ' +1">+</button></div>';
   }
   var note = d.contains($("#toast")) ? $("#toast") : null;
@@ -164,8 +194,8 @@ function sheet(i) {
   d.setAttribute("aria-label", name(c));
   d.innerHTML = '<div class="stack"><img src="' + pic(c) + '" alt=""><div><h2>' + esc(name(c)) + '</h2><p class="muted">' + c.n + " 号</p></div>" +
     '<div class="row">' + tag(c) + (c.g === "error" ? "" : '<span class="muted">' + (c.g === "chaos" ? "2:100" : "8:100") + "</span>") + "</div>" +
-    step("in", "寄存", "depositHint", a) + step("out", "发出", "shippedHint", b) + '<p class="muted">' + (sp ? t("canTrade", { n: sp }) : t("noTrade")) + "</p>" +
-    '<div class="row"><button class="btn alt" data-act="move"' + (a ? "" : " disabled") + ">" + t("moveOne") + '</button><button class="btn" data-act="close">' + t("close") + "</button></div></div>";
+    step("have", t("haveN"), "haveHint", S.have[i], 0) + step("keep", t("keepN"), "keepHint", S.keep[i], 1) + '<p class="muted">' + (sp ? t("canTrade", { n: sp }) : t("noTrade")) + "</p>" +
+    '<div class="row"><button class="btn" data-act="close">' + t("close") + "</button></div></div>";
   if (note) d.appendChild(note);
   if (!d.open) d.showModal();
   var el = f && d.querySelector('[data-step="' + f + '"]');
@@ -216,7 +246,7 @@ function pickedText() {
   return a + b ? "<b>" + t("picked", { a: a, b: b }) + "</b>" + uneven(pick.give, pick.get) : "";
 }
 
-// ---- 换卡单. A saved one is { code, mine: I made it, done: my cards were updated, off: taken back, out: received cards put in 发出, date }
+// ---- 换卡单. A saved one is { code, mine: I made it, done: my cards were updated, off: taken back, date }
 function saved(code) { return S.deals.filter(function (p) { return p.code === code; })[0]; }
 function dealInfo(p) {
   var d = L.readDeal(p.code, N);
@@ -230,7 +260,7 @@ function dealView() {
   var p = saved(deal), x = dealInfo(p), lack = lacking(p), dup = x.get.filter(have);
   var clash = x.give.filter(function (i) {
     var others = S.deals.filter(function (o) { return o !== p && !o.done && !o.off && !lacking(o).length && dealInfo(o).give.indexOf(i) >= 0; }).length;
-    return others && others >= L.spare(S.in[i], S.out[i]);
+    return others && others >= spare(i);
   });
   return '<section class="panel"><div><p class="muted">' + t("dealNo", { id: x.id }) + " · " + esc(p.date) + "</p><h2>" + esc(p.mine ? x.me + " ⇄ " + x.them : t("from", { a: x.them })) + "</h2></div>" +
     '<div class="two"><div class="stack"><h3>' + t("iGet", { n: x.get.length }) + "</h3>" + mini(x.get) + '</div><div class="stack"><h3>' + t("iGive", { n: x.give.length }) + "</h3>" + mini(x.give) + "</div></div>" +
@@ -361,12 +391,12 @@ function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S,
 function backup() { return L.backupCode(S, S.nick, S.streamer); }
 function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
 function shareView() {
-  var local = /^(localhost$|127\.|\[::1\])/.test(location.hostname) || location.protocol === "file:", dep = sum(S.in);
+  var local = /^(localhost$|127\.|\[::1\])/.test(location.hostname) || location.protocol === "file:";
   return '<div class="two"><div class="stack"><section class="panel" id="linkbox"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' + t("streamer") +
     '<input id="streamer" maxlength="30" value="' + esc(S.streamer) + '"></label><p class="muted">' + t("optional") + "</p>" +
     '<textarea id="link" readonly aria-label="' + t("linkTitle") + '">' + esc(tradeLink()) + '</textarea><div><button class="btn" data-act="copylink">' + t("copyLink") + "</button></div>" +
     (local ? '<p class="note">' + t("localOnly") + "</p>" : "") + '<p class="muted">' + t("linkWhat") + "</p></section>" +
-    (dep ? '<section class="panel"><h2>' + t("shipTitle") + '</h2><p class="muted">' + t("shipWhat", { n: dep }) + '</p><div><button class="btn alt" data-act="shipall">' + t("shipBtn") + "</button></div></section>" : "") + "</div>" +
+    "</div>" +
     '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p class="muted">' + t("backWhat") + '</p><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
     '</textarea><div><button class="btn" data-act="copyback">' + t("copyBack") + "</button></div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
@@ -375,8 +405,8 @@ function shareView() {
 }
 function applyBackup(b) {
   fresh();
-  var old = { in: S.in, out: S.out, nick: S.nick, streamer: S.streamer, backup: S.backup };
-  S.in = b.in; S.out = b.out; S.nick = b.nick || S.nick; S.streamer = b.streamer || S.streamer; S.backup = backup();
+  var old = { have: S.have, keep: S.keep, nick: S.nick, streamer: S.streamer, backup: S.backup };
+  S.have = b.have; S.keep = b.keep; S.nick = b.nick || S.nick; S.streamer = b.streamer || S.streamer; S.backup = backup();
   pending = null; draft.restore = ""; save(); render();
   toast(t("restored"), function () { Object.assign(S, old); });
 }
@@ -390,14 +420,15 @@ function render() {
   function warn(k) { return '<p class="note warn" style="margin-bottom:14px">' + t(k) + "</p>"; }
   $("#main").innerHTML = (corrupt ? warn("corrupt") : "") + (saveFailed ? warn("noSave") : "") +
     (tab === "cards" ? cardsView() : tab === "match" ? matchView() : shareView());
+  applyCols();
 }
 function go(k) { tab = k; linkError = ""; pending = null; deal = null; render(); scrollTo(0, 0); }
 
 // ---- 使用说明: walks through the real page, circling one thing at a time
 var step = 0, before = null;
 function startGuide() {
-  before = { tab: tab, query: query, rarity: rarity, status: status, y: scrollY };
-  query = ""; rarity = status = "all"; // so there is always a card to point at
+  before = { tab: tab, query: query, rarity: rarity, status: status, cols: cols, y: scrollY };
+  query = ""; rarity = status = "all"; cols = Math.min(cols, tiny() ? 3 : cols); // so there is always a card to point at
   render();
   showStep(0);
 }
@@ -428,11 +459,11 @@ function placeGuide() {
   ring.style.cssText = "left:" + (r.left - 6) + "px;top:" + top + "px;width:" + (r.width + 12) + "px;height:" + (end - top) + "px";
   tip.style.cssText = "top:" + y + "px;left:" + Math.max(12, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 12)) + "px";
 }
-addEventListener("resize", placeGuide);
+addEventListener("resize", function () { applyCols(); placeGuide(); });
 addEventListener("scroll", placeGuide, { passive: true });
 $("#guide").addEventListener("close", function () { // finished, skipped or Esc: back to where they were
   S.guided = true; save();
-  tab = before.tab; query = before.query; rarity = before.rarity; status = before.status;
+  tab = before.tab; query = before.query; rarity = before.rarity; status = before.status; cols = before.cols;
   render(); scrollTo(0, before.y);
 });
 
@@ -441,14 +472,9 @@ var acts = {
   next: function () { if (step < GUIDE.length - 1) showStep(step + 1); else $("#guide").close(); },
   back: function () { showStep(step - 1); },
   skip: function () { $("#guide").close(); },
+  zoomout: function () { zoom(cols + 1); },
+  zoomin: function () { zoom(cols - 1); },
   close: function () { $("#sheet").close(); },
-  move: function () {
-    fresh();
-    var i = +$("#sheet").dataset.i, a = S.in[i], b = S.out[i];
-    if (!a || b >= L.MAX) return;
-    S.in[i]--; S.out[i]++; save(); refresh();
-    toast(t("added", { c: name(CARDS[i]), k: "发出", v: S.out[i] }), function () { S.in[i] = a; S.out[i] = b; });
-  },
   compare: function () { var v = $("#paste").value; draft.paste = ""; openTrade(v); },
   fillstart: function () { startFill(null); },
   filledit: function () { startFill(filledBy(current)); },
@@ -484,14 +510,13 @@ var acts = {
       var p = saved(code);
       if (!p) { render(); return; }
       if (p.done) { render(); toast(t("alreadyDone")); return; }
-      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.in, b = S.out, off = p.off;
+      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.have, off = p.off;
       if (r.lack) { render(); toast(t("invalid")); return; }
-      S.in = r.in; S.out = r.out; p.done = true; p.off = false; S.used.push(x.id);
-      p.out = x.get.filter(function (i) { return r.out[i] > b[i]; });
+      S.have = r.have; p.done = true; p.off = false; S.used.push(x.id);
       save();
-      if (saveFailed) { S.in = a; S.out = b; p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
+      if (saveFailed) { S.have = a; p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
       render();
-      toast(t("applied"), function () { S.in = a; S.out = b; S.used = S.used.filter(function (u) { return u !== x.id; }); if (saved(code)) { saved(code).done = false; saved(code).off = off; } });
+      toast(t("applied"), function () { S.have = a; S.used = S.used.filter(function (u) { return u !== x.id; }); if (saved(code)) { saved(code).done = false; saved(code).off = off; } });
     });
   },
   // The trade fell through after updating: reverse just this one, in one step like the update itself
@@ -503,13 +528,13 @@ var acts = {
       if (!p || !p.done) { render(); return; }
       var x = dealInfo(p), used = S.used, at = used.indexOf(x.id), later = [];
       S.deals.forEach(function (o) { if (o !== p && o.done && used.indexOf(idOf(o.code)) > at) later = later.concat(dealInfo(o).give); });
-      var r = L.undoDeal(S, x.give, x.get, p.out, later), a = S.in, b = S.out;
+      var r = L.undoDeal(S, x.give, x.get, later), a = S.have;
       if (r.stuck) { render(); toast(t("stuck", { c: names(r.stuck) })); return; }
-      function put(i, o, done, u) { S.in = i; S.out = o; S.used = u; if (saved(code)) { saved(code).done = done; saved(code).off = !done; } }
-      put(r.in, r.out, false, used.filter(function (u) { return u !== x.id; })); save();
-      if (saveFailed) { put(a, b, true, used); render(); toast(t("notSaved")); return; }
+      function put(h, done, u) { S.have = h; S.used = u; if (saved(code)) { saved(code).done = done; saved(code).off = !done; } }
+      put(r.have, false, used.filter(function (u) { return u !== x.id; })); save();
+      if (saveFailed) { put(a, true, used); render(); toast(t("notSaved")); return; }
       render();
-      toast(t("off"), function () { put(a, b, true, used); });
+      toast(t("off"), function () { put(a, true, used); });
     });
   },
   flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); render(); },
@@ -533,23 +558,17 @@ var acts = {
     pending = b; render();
   },
   replace: function () { applyBackup(pending); },
-  cancel: function () { pending = null; draft.restore = ""; render(); },
-  shipall: function () {
-    fresh();
-    var a = S.in, b = S.out;
-    S.out = b.map(function (v, i) { return count(v + a[i]); }); S.in = zeros(); save(); render();
-    toast(t("shipped"), function () { S.in = a; S.out = b; });
-  }
+  cancel: function () { pending = null; draft.restore = ""; render(); }
 };
 
 document.addEventListener("click", function (e) {
   if (e.target === $("#sheet")) { $("#sheet").close(); return; } // tapped outside the open card
   var b = e.target.closest("button");
-  if (!b) return;
+  if (!b) { if (e.target.closest(".tiny .card")) toast(t("tooSmall")); return; }
   var d = b.dataset;
   if (d.tab || d.go) go(d.tab || d.go);
   else if (d.act) acts[d.act]();
-  else if (d.add) change(+b.closest(".card").dataset.i, d.add, 1);
+  else if (d.add) change(+b.closest(".card").dataset.i, "have", +d.add);
   else if (d.step) change(+$("#sheet").dataset.i, d.step.slice(0, -2), +d.step.slice(-2));
   else if (d.open) sheet(+d.open);
   else if (d.rarity || d.status) {
@@ -597,6 +616,27 @@ document.addEventListener("input", function (e) {
   }
 });
 $("#sheet").addEventListener("close", function () { document.body.appendChild($("#toast")); });
+// Pinch on the cards (or Ctrl + scroll on a computer) changes how many fit on a line
+var pinch = null;
+function apart(e) { return Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); }
+$("#main").addEventListener("touchstart", function (e) {
+  if (e.touches.length !== 2 || !$("#grid") || !$("#grid").contains(e.target)) { pinch = null; return; }
+  var el = document.elementFromPoint((e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2);
+  pinch = { d: apart(e), cols: cols, el: el && el.closest(".card") };
+}, { passive: true });
+$("#main").addEventListener("touchmove", function (e) {
+  if (!pinch || e.touches.length !== 2) return;
+  if (e.cancelable) e.preventDefault();
+  zoom(Math.round(pinch.cols * pinch.d / apart(e)), pinch.el);
+}, { passive: false });
+$("#main").addEventListener("touchend", function () { pinch = null; });
+var wheeled = 0;
+$("#main").addEventListener("wheel", function (e) {
+  if (!e.ctrlKey || !e.target.closest("#grid")) return;
+  e.preventDefault();
+  wheeled += e.deltaY;
+  if (Math.abs(wheeled) >= 40) { zoom(cols + (wheeled > 0 ? 1 : -1), e.target.closest(".card")); wheeled = 0; }
+}, { passive: false });
 // Another tab changed the cards: take its version rather than overwrite it later
 addEventListener("storage", function (e) {
   if (e.key !== KEY || !e.newValue) return;

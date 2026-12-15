@@ -4,15 +4,20 @@ var Logic = (function () {
   var MAX = 63; // largest count one character can hold
   var TIER = { error: "common", vague: "rare", disorder: "rare", chaos: "top" };
 
-  // ---- 寄存 / 发出 rules. own = { in: [寄存 counts], out: [发出 counts] }, index 0 = card 1
-  function missing(inn, out) { return inn + out === 0; }
-  // Only 寄存 copies can be traded, and one copy always stays mine.
-  function spare(inn, out) { return Math.max(0, Math.min(inn, inn + out - 1)); }
-
+  // ---- own = { have: [how many], keep: [how many to hold back, normally 1] }, index 0 = card 1
+  function spare(have, keep) { return Math.max(0, have - keep); }
   function summary(own) {
-    return own.in.map(function (a, i) {
-      return missing(a, own.out[i]) ? 1 : spare(a, own.out[i]) > 0 ? 2 : 0; // 1 = needs, 2 = has spare
+    return own.have.map(function (v, i) { return !v ? 1 : spare(v, own.keep[i]) ? 2 : 0; }); // 1 = needs, 2 = has spare
+  }
+  // Saved cards and backup codes from before 2026-12-16 counted 寄存 and 发出 separately. Cards that weren't for
+  // trade then still aren't: they count as kept.
+  function fromOld(inn, out) {
+    var o = { have: [], keep: [] };
+    inn.forEach(function (a, i) {
+      var n = a + out[i], free = Math.max(0, Math.min(a, n - 1)), keep = Math.max(1, n - free);
+      o.have.push(Math.min(MAX, n)); o.keep.push(Math.min(MAX, keep));
     });
+    return o;
   }
 
   function check(s) { // short checksum, catches links that were cut off
@@ -54,15 +59,16 @@ var Logic = (function () {
     return { state: st, nick: u.nick, streamer: u.streamer };
   }
 
-  // Backup code: both counts for every card
+  // Backup code: spare copies, then kept copies, for every card (so codes from the old version can still be read)
   function backupCode(own, nick, streamer) {
-    return seal("B", own.in.concat(own.out).map(function (v) { return B64[v]; }).join(""), nick, streamer);
+    var free = own.have.map(function (v, i) { return spare(v, own.keep[i]); });
+    return seal("B", free.concat(own.have.map(function (v, i) { return v - free[i]; })).map(function (v) { return B64[v]; }).join(""), nick, streamer);
   }
   function readBackup(code, n) {
     var u = unseal("B", code, n * 2);
     if (!u) return null;
-    var v = u.body.split("").map(function (c) { return B64.indexOf(c); });
-    return { in: v.slice(0, n), out: v.slice(n), nick: u.nick, streamer: u.streamer };
+    var v = u.body.split("").map(function (c) { return B64.indexOf(c); }), o = fromOld(v.slice(0, n), v.slice(n));
+    return { have: o.have, keep: o.keep, nick: u.nick, streamer: u.streamer };
   }
   // 换卡单: a 4-character id, then for each card 0 = not in it, 1 = maker gives, 2 = maker gets
   function dealCode(give, get, n, id, maker, partner) {
@@ -86,29 +92,23 @@ var Logic = (function () {
     for (var i = 0; i < 4; i++) s += "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)];
     return s;
   }
-  // Given cards leave 寄存. A card I had none of is one I keep, so it goes to 发出; an extra copy goes to 寄存.
   // All or nothing: if any card promised here is no longer spare (for example it went in another trade), nothing changes.
   function applyDeal(own, give, get) {
-    var lack = give.filter(function (i) { return spare(own.in[i], own.out[i]) < 1; });
+    var lack = give.filter(function (i) { return !spare(own.have[i], own.keep[i]); });
     if (lack.length) return { lack: lack };
-    var r = { in: own.in.slice(), out: own.out.slice() };
-    give.forEach(function (i) { r.in[i]--; });
-    get.forEach(function (i) { var k = missing(own.in[i], own.out[i]) ? "out" : "in"; r[k][i] = Math.min(MAX, r[k][i] + 1); });
-    return r;
+    var have = own.have.slice();
+    give.forEach(function (i) { have[i]--; });
+    get.forEach(function (i) { have[i] = Math.min(MAX, have[i] + 1); });
+    return { have: have, keep: own.keep };
   }
-  // Takes back one trade and leaves every later change alone. out = received cards that were put in 发出 (the rest
-  // went to 寄存), later = cards given away in trades done after this one. If a received card has been traded on, nothing changes.
-  function undoDeal(own, give, get, out, later) {
-    var r = { in: own.in.slice(), out: own.out.slice() }, stuck = [];
-    get.forEach(function (i) {
-      var k = (out ? out.indexOf(i) >= 0 : !r.in[i]) ? "out" : "in", other = k === "in" ? "out" : "in";
-      if (r[k][i]) r[k][i]--;
-      else if (r[other][i] && later.indexOf(i) < 0) r[other][i]--; // moved by hand since
-      else stuck.push(i);
-    });
+  // Takes back one trade and leaves every later change alone. later = cards given away in trades done after this one.
+  // If a received card is gone or has been traded on, nothing changes.
+  function undoDeal(own, give, get, later) {
+    var have = own.have.slice(), stuck = get.filter(function (i) { return have[i] < (later.indexOf(i) >= 0 ? 2 : 1); });
     if (stuck.length) return { stuck: stuck };
-    give.forEach(function (i) { r.in[i] = Math.min(MAX, r.in[i] + 1); });
-    return r;
+    get.forEach(function (i) { have[i]--; });
+    give.forEach(function (i) { have[i] = Math.min(MAX, have[i] + 1); });
+    return { have: have, keep: own.keep };
   }
   // Accepts a whole link, a message containing one, or a bare code
   function findCode(text) {
@@ -186,7 +186,7 @@ var Logic = (function () {
     return hits.sort(function (a, b) { return a.s - b.s || a.c.n - b.c.n; }).map(function (h) { return h.c; });
   }
 
-  return { MAX: MAX, TIER: TIER, missing: missing, spare: spare, summary: summary, tradeCode: tradeCode, stateCode: stateCode, readTrade: readTrade,
+  return { MAX: MAX, TIER: TIER, spare: spare, fromOld: fromOld, summary: summary, tradeCode: tradeCode, stateCode: stateCode, readTrade: readTrade,
     backupCode: backupCode, readBackup: readBackup, dealCode: dealCode, readDeal: readDeal, newId: newId, applyDeal: applyDeal, undoDeal: undoDeal, findCode: findCode, match: match, evenSwaps: evenSwaps, search: search };
 })();
 if (typeof module !== "undefined") module.exports = Logic;
