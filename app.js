@@ -65,7 +65,7 @@ function kinds(o) { return o.have.filter(Boolean).length; }
 function tag(c) { return '<span class="tag ' + L.TIER[c.g] + '">' + t(L.TIER[c.g]) + "</span>"; }
 
 var toastTimer;
-function toast(text, undo) {
+function toast(text, undo, ms) {
   var el = $("#toast");
   el.innerHTML = "<span>" + esc(text) + "</span>" + (undo ? "<button>" + t("undo") + "</button>" : "");
   var after = stored();
@@ -78,7 +78,7 @@ function toast(text, undo) {
   ($("#sheet").open ? $("#sheet") : document.body).appendChild(el); // stays visible above an open card
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { el.classList.remove("show"); }, undo ? 6000 : 2500);
+  toastTimer = setTimeout(function () { el.classList.remove("show"); }, ms || (undo ? 6000 : 2500));
 }
 function copy(text, done) {
   function fallback() {
@@ -91,12 +91,17 @@ function copy(text, done) {
   }
   if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
 }
-function change(i, k, by) {
+function change(i, by) {
   fresh();
-  var before = S[k][i], v = count(Math.max(k === "keep" ? 1 : 0, before + by));
+  var before = S.have[i], v = count(Math.max(0, before + by));
   if (v === before) return;
-  S[k][i] = v; save(); refresh();
-  toast(t("added", { c: name(CARDS[i]), k: t(k === "keep" ? "keepN" : "haveN"), v: v }), function () { S[k][i] = before; });
+  S.have[i] = v; save(); refresh();
+  toast(t("added", { c: name(CARDS[i]), v: v }), function () { S.have[i] = before; });
+}
+function changeTrade(i, by) { // how many of this card can be traded; at least 1 stays
+  fresh();
+  var v = Math.max(0, Math.min(S.have[i] - 1, spare(i) + by));
+  S.keep[i] = Math.max(1, S.have[i] - v); save(); refresh();
 }
 
 // ---- My cards
@@ -105,7 +110,7 @@ function cardHtml(c) {
   return '<article class="card' + (v ? "" : " none") + (v > 1 ? " many" : "") + '" data-i="' + i + '"><div class="pic"><img src="' + pic(c) + '" alt="' + label + '" loading="lazy">' +
     '<button class="more" data-open="' + i + '" aria-label="' + t("edit") + " " + label + '"><span>⋯</span></button>' +
     '<div class="count"><button data-add="-1" aria-label="' + label + ' −1"' + (v ? "" : " disabled") + ">−</button><b>" + v + '</b><button data-add="+1" aria-label="' + label + ' +1">+</button></div>' +
-    (S.keep[i] > 1 ? '<span class="kept">' + t("keepTag", { n: S.keep[i] }) + "</span>" : "") + '</div><div class="name">' + label + "</div></article>";
+    '</div><div class="name">' + label + "</div></article>";
 }
 // ---- zoom: how many cards per line. Remembered on this device, apart from the cards
 var MINCOLS = 2, MAXCOLS = 10, cols = 0;
@@ -113,11 +118,17 @@ try { cols = +localStorage.getItem(KEY + "-cols"); } catch (e) { /* the default 
 if (!(cols >= MINCOLS && cols <= MAXCOLS)) cols = innerWidth < 600 ? 3 : 6;
 // More than 4 per line on a phone: the buttons would be too small to hit, so look only
 function tiny() { return cols > 4 && Math.min(innerWidth - 32, 1060) / cols < 110; }
+function zoomTip() { // shown once, ever
+  try {
+    if (localStorage.getItem(KEY + "-zoomtip")) return;
+    localStorage.setItem(KEY + "-zoomtip", "1");
+  } catch (e) { return; }
+  toast(t("zoomTip"), null, 4000);
+}
 function applyCols() {
   var g = $("#grid");
   if (!g) return;
   g.style.setProperty("--cols", cols); g.classList.toggle("tiny", tiny());
-  $("[data-act=zoomout]").disabled = cols >= MAXCOLS; $("[data-act=zoomin]").disabled = cols <= MINCOLS;
 }
 function zoom(n, el) { // el = the card that should stay where it is on screen
   n = Math.max(MINCOLS, Math.min(MAXCOLS, n));
@@ -149,7 +160,7 @@ function gridHtml() {
 function progressHtml() {
   var h = kinds(S), sp = sum(S.have.map(function (_, i) { return spare(i); }));
   return '<div class="progress"><b>' + h + "</b><span>" + t("collected", { n: N }) + '</span><span class="muted">' + t("missN", { n: N - h }) + " · " + t("spareN", { n: sp }) +
-    '</span></div><div class="meter"><i style="width:' + (h / N * 100) + '%"></i></div>';
+    '</span>' + (h ? '<button class="quiet" data-act="reset">' + t("reset") + "</button>" : "") + '</div><div class="meter"><i style="width:' + (h / N * 100) + '%"></i></div>';
 }
 function chips(group, list, cur) {
   return '<div class="chips">' + list.map(function (k) {
@@ -159,7 +170,7 @@ function chips(group, list, cur) {
 function cardsView() {
   return '<div class="stack"><section class="stack" id="progress" style="gap:8px">' + progressHtml() + "</section>" +
     '<div class="tools"><input type="search" id="q" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(query) + '" autocomplete="off">' +
-    '<div class="line2">' + chips("rarity", ["all", "top", "rare", "common"], rarity) + '<div id="zoom"><button data-act="zoomout">' + t("zoomOut") + '</button><button data-act="zoomin">' + t("zoomIn") + "</button></div></div>" + chips("status", ["all", "owned", "missing", "spare"], status) + "</div>" +
+    chips("rarity", ["all", "top", "rare", "common"], rarity) + chips("status", ["all", "owned", "missing", "spare"], status) + "</div>" +
     '<div class="grid" id="grid">' + gridHtml() + "</div></div>";
 }
 // Updates cards in place, so the page doesn't jump while tapping through 50 of them
@@ -172,10 +183,8 @@ function refresh() {
       box.innerHTML = cardHtml(CARDS[+el.dataset.i]);
       var fresh = box.firstChild;
       if (fresh.outerHTML === el.outerHTML) return;
-      var f = el.contains(document.activeElement) && document.activeElement.dataset.add, kept = el.querySelector(".kept"), now = fresh.querySelector(".kept");
+      var f = el.contains(document.activeElement) && document.activeElement.dataset.add;
       el.className = fresh.className;
-      if (kept) kept.remove();
-      if (now) el.querySelector(".pic").appendChild(now);
       el.querySelector(".count").replaceWith(fresh.querySelector(".count"));
       if (f) el.querySelector('[data-add="' + f + '"]').focus({ preventScroll: true });
     });
@@ -183,23 +192,27 @@ function refresh() {
   if ($("#sheet").open && $("#sheet").dataset.i) sheet(+$("#sheet").dataset.i);
 }
 function sheet(i) {
-  var c = CARDS[i], sp = spare(i), d = $("#sheet");
-  var f = d.contains(document.activeElement) && document.activeElement.dataset.step;
-  function step(k, label, hint, v, min) {
-    return '<div class="step"><span>' + label + "<small>" + t(hint) + '</small></span><button data-step="' + k + '-1" aria-label="' + label + ' −1"' + (v > min ? "" : " disabled") + ">−</button><b>" + v +
-      '</b><button data-step="' + k + '+1" aria-label="' + label + ' +1">+</button></div>';
-  }
+  var d = $("#sheet"), n = spare(i), f = d.contains(document.activeElement) && document.activeElement.dataset.trade;
   var note = d.contains($("#toast")) ? $("#toast") : null;
-  d.dataset.i = i;
-  d.setAttribute("aria-label", name(c));
-  d.innerHTML = '<div class="stack"><img src="' + pic(c) + '" alt=""><div><h2>' + esc(name(c)) + '</h2><p class="muted">' + c.n + " 号</p></div>" +
-    '<div class="row">' + tag(c) + (c.g === "error" ? "" : '<span class="muted">' + (c.g === "chaos" ? "2:100" : "8:100") + "</span>") + "</div>" +
-    step("have", t("haveN"), "haveHint", S.have[i], 0) + step("keep", t("keepN"), "keepHint", S.keep[i], 1) + '<p class="muted">' + (sp ? t("canTrade", { n: sp }) : t("noTrade")) + "</p>" +
-    '<div class="row"><button class="btn" data-act="close">' + t("close") + "</button></div></div>";
+  function btn(by, off) { return '<button data-trade="' + by + '" aria-label="' + t("forTrade") + " " + by + '"' + (off ? " disabled" : "") + ">" + (by > 0 ? "+" : "−") + "</button>"; }
+  d.dataset.i = i; d.className = "small"; d.setAttribute("aria-label", name(CARDS[i]));
+  d.innerHTML = '<div class="step"><span>' + t("forTrade") + "</span>" + btn(-1, !n) + "<b>" + n + "</b>" + btn(1, n >= S.have[i] - 1) + "</div>";
   if (note) d.appendChild(note);
-  if (!d.open) d.showModal();
-  var el = f && d.querySelector('[data-step="' + f + '"]');
+  if (!d.open) {
+    d.showModal();
+    var r = document.querySelector('.card[data-i="' + i + '"]').getBoundingClientRect();
+    d.style.left = Math.max(8, Math.min(r.right - d.offsetWidth, innerWidth - d.offsetWidth - 8)) + "px";
+    d.style.top = Math.max(8, Math.min(r.top + 40, innerHeight - d.offsetHeight - 8)) + "px";
+  }
+  var el = f && d.querySelector('[data-trade="' + f + '"]');
   if (el && !el.disabled) el.focus();
+}
+function bigSheet(label, html) {
+  var d = $("#sheet"), note = d.contains($("#toast")) ? $("#toast") : null;
+  d.dataset.i = ""; d.className = ""; d.style.cssText = ""; d.setAttribute("aria-label", label);
+  d.innerHTML = '<div class="stack">' + html + "</div>";
+  if (note) d.appendChild(note);
+  d.showModal();
 }
 
 // ---- Trade match
@@ -207,14 +220,14 @@ function mini(list, side) { // side = give or get makes the pictures selectable
   var order = { top: 0, rare: 1, common: 2 };
   return '<div class="mini">' + list.slice().sort(function (a, b) { return order[L.TIER[CARDS[a].g]] - order[L.TIER[CARDS[b].g]] || a - b; }).map(function (i) {
     var c = CARDS[i];
-    return '<button ' + (side ? 'data-pick="' + side + '" data-i="' + i + '" aria-pressed="' + (pick[side].indexOf(i) >= 0) + '"' : 'data-open="' + i + '"') + '><img src="' + pic(c) + '" alt="" loading="lazy">' + tag(c) + "<span>" + esc(name(c)) + "</span></button>";
+    return (side ? '<button data-pick="' + side + '" data-i="' + i + '" aria-pressed="' + (pick[side].indexOf(i) >= 0) + '">' : "<div>") + '<img src="' + pic(c) + '" alt="" loading="lazy">' + tag(c) + "<span>" + esc(name(c)) + "</span></" + (side ? "button>" : "div>");
   }).join("") + "</div>";
 }
-function half(title, list, none, side) {
-  return '<section class="panel"><h3>' + t(title, { n: list.length }) + "</h3>" + (list.length ? mini(list, side) : '<p class="muted">' + t(none) + "</p>") + "</section>";
+function half(title, list, side) {
+  return '<section class="panel"><h3>' + t(title, { n: list.length }) + "</h3>" + (list.length ? mini(list, side) : '<p class="muted">' + t("nobody") + "</p>") + "</section>";
 }
 function comparison(them) {
-  var h = "<div><h2>" + esc(them.nick || t("someone")) + (them.streamer ? ' <span class="muted">· ' + esc(them.streamer) + "</span>" : "") + '</h2>' + (filledBy(current) ? '<button class="btn alt" data-act="filledit" style="margin-top:8px">' + t("fillEdit") + "</button>" : '<p class="muted">' + t("snapshot") + "</p>") + "</div>";
+  var h = "<div><h2>" + esc(them.nick || t("someone")) + (them.streamer ? ' <span class="muted">· ' + esc(them.streamer) + "</span>" : "") + '</h2>' + (filledBy(current) ? '<button class="btn alt" data-act="filledit" style="margin-top:8px">' + t("fillEdit") + "</button>" : "") + "</div>";
   if (!kinds(S)) {
     var all = [];
     them.state.forEach(function (v, i) { if (v === 2) all.push(i); });
@@ -225,9 +238,9 @@ function comparison(them) {
   if (a && b && a.toLowerCase() !== b.toLowerCase()) h += '<p class="note warn">' + esc(t("diffStreamer", { a: a, b: b })) + "</p>";
   var e = L.evenSwaps(m, CARDS);
   var parts = ["top", "rare", "common"].filter(function (k) { return e[k]; }).map(function (k) { return t(k) + " " + e[k]; });
-  return h + '<p class="note"><b>' + (parts.length ? t("even", { s: parts.join(" · ") }) : t("noEven")) + "</b></p>" +
-    '<div class="two">' + half("youGet", m.get, "noGet", "get") + half("youGive", m.give, "noGive", "give") + "</div>" +
-    (m.get.length || m.give.length ? '<section class="panel" id="maker"><h3>' + t("deal") + '</h3><p class="muted">' + t("pick") + '</p><div class="two"><label>' + t("myNick") + '<input id="mynick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' +
+  return h + (parts.length ? '<p class="note"><b>' + t("even", { s: parts.join(" · ") }) + "</b></p>" : "") +
+    '<div class="two">' + half("youGet", m.get, "get") + half("youGive", m.give, "give") + "</div>" +
+    (m.get.length || m.give.length ? '<section class="panel" id="maker"><h3>' + t("deal") + '</h3><div class="two"><label>' + t("myNick") + '<input id="mynick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' +
       t("theirNick") + '<input id="partner" maxlength="30" value="' + esc(partner) + '"></label></div><div id="picked">' + pickedText() + '</div><div><button class="btn" data-act="make">' + t("make") + "</button></div></section>" : "");
 }
 // A reminder only, when the two sides differ in number or rarity; people decide for themselves
@@ -264,15 +277,13 @@ function dealView() {
   });
   return '<section class="panel"><div><p class="muted">' + t("dealNo", { id: x.id }) + " · " + esc(p.date) + "</p><h2>" + esc(p.mine ? x.me + " ⇄ " + x.them : t("from", { a: x.them })) + "</h2></div>" +
     '<div class="two"><div class="stack"><h3>' + t("iGet", { n: x.get.length }) + "</h3>" + mini(x.get) + '</div><div class="stack"><h3>' + t("iGive", { n: x.give.length }) + "</h3>" + mini(x.give) + "</div></div>" +
-    (p.done ? '<p class="note"><b>✓ ' + t("applied") + '</b></p><p class="muted">' + t("takeBackWhat") + '</p><div><button class="btn alt" data-act="takeback">' + t("takeBack") + "</button></div>" :
-      p.off ? '<p class="note"><span><b>' + t("off") + "</b><br>" + t("offWhat") + "</span></p>" :
-      lack.length ? '<p class="note warn"><span><b>' + t("invalid") + "</b><br>" + esc(t("invalidWhy", { c: names(lack) })) + "</span></p>" :
-      '<p class="note"><b>✓ ' + t("valid") + "</b></p>" + uneven(x.give, x.get) + (clash.length ? '<p class="note warn">' + esc(t("clash", { c: names(clash) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "") +
-      "<p>" + t(p.mine ? "sendIt" : "agree") + "</p>") +
+    (p.done ? '<p class="note"><b>✓ ' + t("applied") + '</b></p><div><button class="btn alt" data-act="takeback">' + t("takeBack") + "</button></div>" :
+      p.off ? '<p class="note"><b>' + t("off") + "</b></p>" :
+      lack.length ? '<p class="note warn"><b>' + esc(t("invalidWhy", { c: names(lack) })) + "</b></p>" :
+      '<p class="note"><b>✓ ' + t("valid") + "</b></p>" + uneven(x.give, x.get) + (clash.length ? '<p class="note warn">' + esc(t("clash", { c: names(clash) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "")) +
     '<div class="row">' + (p.mine && !p.done && !p.off && !lack.length ? '<button class="btn" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done || lack.length ? "" : '<button class="btn' + (p.mine || p.off ? " alt" : "") + '" data-act="applydeal">' + t(p.off ? "again" : "apply") + "</button>") + "</div>" +
-    (p.done || p.off || lack.length ? "" : '<p class="muted">' + t("applyWhat") + '</p><p class="note">' + t("easy") + "</p>") +
     (p.off || lack.length ? "" : '<div class="row"><button class="btn alt" data-act="tostreamer">' + t("forStreamer") + '</button><button class="btn alt" data-act="picture">' + t("picture") + "</button></div>") +
-    (p.done ? "" : '<button class="quiet" data-act="flip" style="justify-self:start;padding-left:0">' + t(p.mine ? "flipBack" : "flip") + "</button>") + "</section>";
+    (p.done ? "" : '<button class="quiet" data-act="flip" style="justify-self:start;padding-left:0">' + t("flip") + "</button>") + "</section>";
 }
 function openDeal(code) {
   fresh();
@@ -319,7 +330,7 @@ function fillGrid() {
   return l.length ? l.map(function (i) {
     var c = CARDS[i];
     return '<button data-fill="' + i + '" aria-pressed="' + (fill.state[i] === fill.mode) + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + tag(c) + "<span>" + esc(name(c)) + "</span></button>";
-  }).join("") : '<p class="empty">' + t(fill.q ? "none" : fill.mode === 2 ? "noNeed" : "noSpare") + "</p>";
+  }).join("") : '<p class="empty">' + t(fill.q ? "none" : "nobody") + "</p>";
 }
 function fillCount(m) { return fill.state.filter(function (v) { return v === m; }).length; }
 function fillModes() {
@@ -330,7 +341,7 @@ function fillModes() {
 function fillView() {
   return '<div class="stack"><section class="panel"><h2>' + t("fillStart") + "</h2><label>" + t("theirNick") + '<input id="fillnick" maxlength="30" value="' + esc(fill.nick) + '"></label></section>' +
     '<div class="tools"><div class="chips modes">' + fillModes() + '</div><input type="search" id="fillq" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(fill.q) + '" autocomplete="off"></div>' +
-    '<div class="row" style="justify-content:space-between"><span class="muted">' + t(fill.mode === 2 ? (fill.all ? "fillSpareAll" : "fillSpareHint") : (fill.all ? "fillNeedAll" : "fillNeedHint")) + '</span><button class="quiet" data-act="fillall">' + t(fill.all ? "onlyMine" : "showAll") + "</button></div>" +
+    '<div class="row" style="justify-content:end"><button class="quiet" data-act="fillall">' + t(fill.all ? "onlyMine" : "showAll") + "</button></div>" +
     '<div class="mini" id="fillgrid">' + fillGrid() + '</div><div class="dock"><button class="btn alt" data-act="fillcancel">' + t("cancel") + '</button><button class="btn" data-act="filldone">' + t("fillDone") + "</button></div></div>";
 }
 function startFill(p) { // p = a person already filled in, to correct them
@@ -344,9 +355,8 @@ function matchView() {
   if (fill) return fillView();
   var them = current && L.readTrade(current, N);
   var h = '<div class="stack">' + (deal && saved(deal) ? dealView() : "") + (linkError ? '<p class="note warn">' + t(linkError) + "</p>" : "") + (them ? comparison(them) : "");
-  h += '<section class="panel" id="pastebox"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pastePh") + '" placeholder="' + t("pastePh") + '">' + esc(draft.paste) +
-    '</textarea><p class="muted">' + t("easy") + '</p><div><button class="btn" data-act="compare">' + t("compare") + "</button></div></section>";
-  h += '<section class="panel"><h2>' + t("fillTitle") + '</h2><p class="muted">' + t("fillWhat") + '</p><div><button class="btn alt" data-act="fillstart">' + t("fillStart") + "</button></div></section>";
+  h += '<section class="panel" id="pastebox"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pasteTitle") + '">' + esc(draft.paste) +
+    '</textarea><div class="row"><button class="btn" data-act="compare">' + t("compare") + '</button><button class="btn alt" data-act="fillstart">' + t("fillStart") + "</button></div></section>";
   if (S.deals.length) h += '<section class="panel"><h2>' + t("deals") + "</h2>" + S.deals.map(function (p, k) {
     var x = dealInfo(p);
     return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-deal="' + k + '" style="text-align:left;min-width:0">' + esc(x.them) + ' <span class="tag">' + t(p.done ? "doneOn" : p.off ? "off" : lacking(p).length ? "invalid" : "waiting") + '</span><br><span class="muted">' + x.id + " · " + esc(p.date) + " · " + t("picked", { a: x.give.length, b: x.get.length }) +
@@ -355,7 +365,7 @@ function matchView() {
   if (S.people.length) h += '<section class="panel"><h2>' + t("saved") + "</h2>" + S.people.map(function (p, k) {
     var r = L.readTrade(p.code, N);
     return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-person="' + k + '" style="text-align:left;min-width:0">' + esc(r.nick || t("someone")) + (r.streamer ? " · " + esc(r.streamer) : "") +
-      '<br><span class="muted">' + esc(t(p.filled ? "filledOn" : "openedOn", { d: p.date })) + '</span></button><button class="quiet" style="flex:none" data-drop="' + k + '">' + t("remove") + "</button></div>";
+      '<br><span class="muted">' + esc(p.date) + '</span></button><button class="quiet" style="flex:none" data-drop="' + k + '">' + t("remove") + "</button></div>";
   }).join("") + "</section>";
   return h + "</div>";
 }
@@ -391,13 +401,12 @@ function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S,
 function backup() { return L.backupCode(S, S.nick, S.streamer); }
 function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
 function shareView() {
-  var local = /^(localhost$|127\.|\[::1\])/.test(location.hostname) || location.protocol === "file:";
   return '<div class="two"><div class="stack"><section class="panel" id="linkbox"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' + t("streamer") +
-    '<input id="streamer" maxlength="30" value="' + esc(S.streamer) + '"></label><p class="muted">' + t("optional") + "</p>" +
+    '<input id="streamer" maxlength="30" value="' + esc(S.streamer) + '"></label>' +
     '<textarea id="link" readonly aria-label="' + t("linkTitle") + '">' + esc(tradeLink()) + '</textarea><div><button class="btn" data-act="copylink">' + t("copyLink") + "</button></div>" +
-    (local ? '<p class="note">' + t("localOnly") + "</p>" : "") + '<p class="muted">' + t("linkWhat") + "</p></section>" +
+    "</section>" +
     "</div>" +
-    '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p class="muted">' + t("backWhat") + '</p><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
+    '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
     '</textarea><div><button class="btn" data-act="copyback">' + t("copyBack") + "</button></div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
     (pending ? '<p class="note">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
@@ -421,6 +430,7 @@ function render() {
   $("#main").innerHTML = (corrupt ? warn("corrupt") : "") + (saveFailed ? warn("noSave") : "") +
     (tab === "cards" ? cardsView() : tab === "match" ? matchView() : shareView());
   applyCols();
+  if (tab === "cards" && S.guided && !$("#guide").open) zoomTip();
 }
 function go(k) { tab = k; linkError = ""; pending = null; deal = null; render(); scrollTo(0, 0); }
 
@@ -436,9 +446,9 @@ function showStep(k) {
   step = k;
   var g = GUIDE[k], d = $("#guide"), last = k === GUIDE.length - 1;
   if (g.tab && g.tab !== tab) { tab = g.tab; render(); }
-  d.innerHTML = '<div class="ring"></div><div class="tip"><p class="muted">' + (k + 1) + " / " + GUIDE.length + "</p><h2>" + g.title + "</h2><p>" + g.text + '</p><div class="row">' +
+  d.innerHTML = '<div class="ring"></div><div class="tip"><p class="muted">' + (k + 1) + " / " + GUIDE.length + "</p><h2>" + g.title + '</h2><div class="row">' +
     (last ? "" : '<button class="quiet" data-act="skip">' + t("skip") + "</button>") + '<span class="gap"></span>' + (k ? '<button class="btn alt" data-act="back">' + t("back") + "</button>" : "") +
-    '<button class="btn" data-act="next">' + t(last ? "done" : k ? "next" : "start") + "</button></div></div>";
+    '<button class="btn" data-act="next">' + t(last ? "done" : "next") + "</button></div></div>";
   if (!d.open) d.showModal();
   var at = g.at && $(g.at);
   if (at) at.scrollIntoView({ block: at.offsetHeight > innerHeight * .45 ? "start" : "center" });
@@ -472,8 +482,16 @@ var acts = {
   next: function () { if (step < GUIDE.length - 1) showStep(step + 1); else $("#guide").close(); },
   back: function () { showStep(step - 1); },
   skip: function () { $("#guide").close(); },
-  zoomout: function () { zoom(cols + 1); },
-  zoomin: function () { zoom(cols - 1); },
+  reset: function () { bigSheet(t("reset"), "<h2>" + t("resetAsk") + '</h2><div class="row"><button class="btn" data-act="wipe">' + t("reset") + '</button><button class="btn alt" data-act="close">' + t("cancel") + "</button></div>"); },
+  wipe: function () { // cards only; nicknames, people and 换卡单 stay
+    $("#sheet").close();
+    alone(function () {
+      fresh();
+      var a = S.have, b = S.keep;
+      S.have = zeros(); S.keep = ones(); save(); render();
+      toast(t("wiped"), function () { S.have = a; S.keep = b; });
+    });
+  },
   close: function () { $("#sheet").close(); },
   compare: function () { var v = $("#paste").value; draft.paste = ""; openTrade(v); },
   fillstart: function () { startFill(null); },
@@ -541,11 +559,7 @@ var acts = {
   picture: function () {
     var id = L.readDeal(deal, N).id;
     drawDeal().then(function (url) {
-      var d = $("#sheet"), note = d.contains($("#toast")) ? $("#toast") : null;
-      d.dataset.i = ""; d.setAttribute("aria-label", t("deal"));
-      d.innerHTML = '<div class="stack"><img class="full" src="' + url + '" alt="' + t("dealNo", { id: id }) + '"><p class="muted">' + t("hold") + '</p><div class="row"><a class="btn" download="huanka-' + id + '.png" href="' + url + '">' + t("download") + '</a><button class="btn alt" data-act="close">' + t("close") + "</button></div></div>";
-      if (note) d.appendChild(note);
-      d.showModal();
+      bigSheet(t("deal"), '<img class="full" src="' + url + '" alt="' + t("dealNo", { id: id }) + '"><div class="row"><a class="btn" download="huanka-' + id + '.png" href="' + url + '">' + t("download") + '</a><button class="btn alt" data-act="close">' + t("close") + "</button></div>");
     }).catch(function () { toast(t("noPicture")); });
   },
   copylink: function () { copy(tradeLink(), function () { toast(t("copied")); }); },
@@ -572,8 +586,8 @@ document.addEventListener("click", function (e) {
   var d = b.dataset;
   if (d.tab || d.go) go(d.tab || d.go);
   else if (d.act) acts[d.act]();
-  else if (d.add) change(+b.closest(".card").dataset.i, "have", +d.add);
-  else if (d.step) change(+$("#sheet").dataset.i, d.step.slice(0, -2), +d.step.slice(-2));
+  else if (d.add) change(+b.closest(".card").dataset.i, +d.add);
+  else if (d.trade) changeTrade(+$("#sheet").dataset.i, +d.trade);
   else if (d.open) sheet(+d.open);
   else if (d.rarity || d.status) {
     if (d.rarity) rarity = d.rarity; else status = d.status;
