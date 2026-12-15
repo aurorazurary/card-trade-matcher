@@ -52,7 +52,7 @@ function t(k, v) {
   return v ? s.replace(/\{(\w+)\}/g, function (_, x) { return v[x]; }) : s;
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
-function name(c) { return c.zh + (c.u === 1 ? "？" : ""); }
+function name(c) { return c.zh; }
 function pic(c) { return "cards/" + String(c.n).padStart(3, "0") + ".webp"; }
 function have(i) { return S.in[i] + S.out[i] > 0; }
 function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
@@ -108,7 +108,7 @@ function shown() {
     var i = c.n - 1;
     if (rarity !== "all" && L.TIER[c.g] !== rarity) return false;
     return status === "all" || (status === "owned" && have(i)) || (status === "missing" && !have(i)) ||
-      (status === "spare" && L.spare(S.in[i], S.out[i]) > 0) || (status === "unsure" && !!c.u);
+      (status === "spare" && L.spare(S.in[i], S.out[i]) > 0);
   });
 }
 function gridHtml() {
@@ -128,7 +128,7 @@ function chips(group, list, cur) {
 function cardsView() {
   return '<div class="stack"><section class="stack" id="progress" style="gap:8px">' + progressHtml() + "</section>" +
     '<div class="tools"><input type="search" id="q" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(query) + '" autocomplete="off">' +
-    chips("rarity", ["all", "top", "rare", "common"], rarity) + chips("status", ["all", "owned", "missing", "spare", "unsure"], status) + "</div>" +
+    chips("rarity", ["all", "top", "rare", "common"], rarity) + chips("status", ["all", "owned", "missing", "spare"], status) + "</div>" +
     '<div class="grid" id="grid">' + gridHtml() + "</div></div>";
 }
 // Updates cards in place, so the page doesn't jump while tapping through 50 of them
@@ -164,7 +164,6 @@ function sheet(i) {
   d.setAttribute("aria-label", name(c));
   d.innerHTML = '<div class="stack"><img src="' + pic(c) + '" alt=""><div><h2>' + esc(name(c)) + '</h2><p class="muted">' + c.n + " 号</p></div>" +
     '<div class="row">' + tag(c) + (c.g === "error" ? "" : '<span class="muted">' + (c.g === "chaos" ? "2:100" : "8:100") + "</span>") + "</div>" +
-    (c.u ? '<p class="muted">' + t(c.u === 1 ? "guess" : "unknown") + "</p>" : "") +
     step("in", "寄存", "depositHint", a) + step("out", "发出", "shippedHint", b) + '<p class="muted">' + (sp ? t("canTrade", { n: sp }) : t("noTrade")) + "</p>" +
     '<div class="row"><button class="btn alt" data-act="move"' + (a ? "" : " disabled") + ">" + t("moveOne") + '</button><button class="btn" data-act="close">' + t("close") + "</button></div></div>";
   if (note) d.appendChild(note);
