@@ -375,7 +375,7 @@ function drawOffer() {
   var o = offerLists(), me = S.nick.trim();
   return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give, spare, true], [t("want", { n: o.get.length }), o.get, null, true]]);
 }
-// each side is [heading, cards, the number to show on each card (a function) if any, true to group by rarity with the rarest first]
+// each side is [heading, cards, the number to show on each card (a function) if any, true to group by rarity, 普卡 first]
 function drawCards(title, date, sides) {
   sides = sides.filter(function (s) { return s[1].length; });
   // long lists get smaller cards, so the picture stays a size people can open
@@ -383,7 +383,7 @@ function drawCards(title, date, sides) {
   var rows = function (l) { return Math.ceil(l.length / per); };
   function groups(s) { // [label, cards]
     if (!s[3]) return [["", s[1]]];
-    return ["top", "rare", "common"].map(function (k) {
+    return ["common", "rare", "top"].map(function (k) {
       return [t(k), s[1].filter(function (i) { return L.TIER[CARDS[i].g] === k; })];
     }).filter(function (x) { return x[1].length; });
   }
