@@ -26,7 +26,6 @@ var TEXT = {
   valid: "有效", invalid: "已失效",
   clash: "{c} 也在另一张换卡单里", already: "你已经有 {c}", notSaved: "未保存成功",
   flip: "对调双方", picture: "保存图片", download: "下载", noPicture: "图片生成失败",
-  forStreamer: "复制给主播", streamerMsg: "换卡单\n{a} 给 {b}：{x}\n{b} 给 {a}：{y}\n双方已同意",
   dealMsg: "{a} 想和你换卡\n{l}",
 
   linkTitle: "换卡链接", nick: "昵称", copyLink: "复制链接", copied: "已复制", copyFail: "复制失败，请手动复制",
