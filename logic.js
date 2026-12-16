@@ -94,8 +94,9 @@ var Logic = (function () {
     return s;
   }
   // All or nothing: if any card promised here is no longer spare (for example it went in another trade), nothing changes.
-  function applyDeal(own, give, get) {
-    var lack = give.filter(function (i) { return !spare(own.have[i], own.keep[i]); });
+  // happened = the trade is already over, so a card that was being kept may have gone too.
+  function applyDeal(own, give, get, happened) {
+    var lack = give.filter(function (i) { return happened ? !own.have[i] : !spare(own.have[i], own.keep[i]); });
     if (lack.length) return { lack: lack };
     var have = own.have.slice(), keep = own.keep.slice();
     give.forEach(function (i) { have[i]--; });

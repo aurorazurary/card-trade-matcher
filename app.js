@@ -29,7 +29,7 @@ function load() {
     // ids of every 换卡单 already counted, kept even if it's removed from the list, so its link can't count twice
     d.used = Array.isArray(s.used) ? s.used.filter(function (x) { return typeof x === "string"; }) : d.deals.filter(function (p) { return p.done; }).map(function (p) { return idOf(p.code); });
     // copies from before each reset or restore, newest first
-    // what changed on each card, newest first: [time, from, to, why]
+    // what changed on each card, newest first: [time, from, to, why, who]
     if (s.log && typeof s.log === "object") CARDS.forEach(function (_, i) {
       var l = Array.isArray(s.log[i]) ? s.log[i].filter(function (x) { return Array.isArray(x) && Number.isFinite(x[0]) && count(x[1]) === x[1] && count(x[2]) === x[2]; }) : [];
       if (l.length) d.log[i] = l;
@@ -99,19 +99,19 @@ function copy(text, done) {
 }
 // ---- history of each card
 var LOGS = 8, WHY = { deal: "deal", back: "takeBack", reset: "reset", restore: "restore" };
-function note(i, from, to, why) {
-  if (from === to) return;
+function note(i, from, to, why, who) { // from = to only when a trade is written down without changing the counts
+  if (from === to && !why) return;
   var l = S.log[i] || [], a = l[0], now = Date.now();
   if (!why && a && !a[3] && now - a[0] < 60000) { // taps close together are one change; back to the start is none
     if (a[1] === to) l.shift(); else { a[0] = now; a[2] = to; }
-  } else l.unshift([now, from, to, why || ""]);
+  } else l.unshift([now, from, to, why || "", who || ""]);
   if (l.length) S.log[i] = l.slice(0, LOGS); else delete S.log[i];
 }
-function noteAll(before, why) { before.forEach(function (v, i) { note(i, v, S.have[i], why); }); }
+function noteAll(before, why, who) { before.forEach(function (v, i) { if (v !== S.have[i]) note(i, v, S.have[i], why, who); }); }
 function logHtml(i) {
   var l = S.log[i] || [];
   return '<div class="log"><b>' + t("history") + "</b>" + (l.length ? l.map(function (x) {
-    return "<p><span>" + when(x[0]) + "</span><b>" + x[1] + " → " + x[2] + "</b><span>" + (WHY[x[3]] ? t(WHY[x[3]]) : "") + "</span></p>";
+    return "<p><span>" + when(x[0]) + "</span><b>" + (x[1] === x[2] ? x[2] : x[1] + " → " + x[2]) + "</b><span>" + (x[3] === "deal" && x[4] ? esc(t("with", { a: x[4] })) : WHY[x[3]] ? t(WHY[x[3]]) : "") + "</span></p>";
   }).join("") : '<p class="muted">' + t("noHistory") + "</p>") + "</div>";
 }
 function change(i, by) {
@@ -296,7 +296,8 @@ function pickedText() {
 }
 
 // ---- 换卡单. A saved one is { code, mine: I made it, done: my cards were updated, off: taken back, date,
-// from: code of everything that could be chosen, kept so a settled one can still be changed }
+// from: code of everything that could be chosen, kept so a settled one can still be changed,
+// rec: written down after it happened, noted: and the counts were left alone }
 function saved(code) { return S.deals.filter(function (p) { return p.code === code; })[0]; }
 function dealInfo(p) {
   var d = L.readDeal(p.code, N);
@@ -305,7 +306,7 @@ function dealInfo(p) {
 // cards this trade needs that I can no longer give; any at all makes the 换卡单 invalid
 function lacking(p) {
   var x = dealInfo(p);
-  return p.done || (x.open && choice(x.give.length, x.get.length) === "give") ? [] : noSpare(x.give);
+  return p.done || (x.open && choice(x.give.length, x.get.length) === "give") ? [] : p.rec ? x.give.filter(function (i) { return !have(i); }) : noSpare(x.give);
 }
 function noSpare(l) { return l.filter(function (i) { return !spare(i); }); }
 function lackText(l) { // a card I still own can be put up for trade right here, same as ⋯
@@ -342,13 +343,13 @@ function dealView() {
   });
   return '<section class="panel"><div><p class="muted">' + esc(p.date) + "</p><h2>" + esc(p.mine ? x.me + " ⇄ " + x.them : t("from", { a: x.them })) + "</h2></div>" +
     '<div class="two"><div class="stack"><h3>' + t("iGet", { n: x.get.length }) + "</h3>" + mini(x.get) + '</div><div class="stack"><h3>' + t("iGive", { n: x.give.length }) + "</h3>" + mini(x.give) + "</div></div>" +
-    (p.done ? '<p class="note"><b>✓ ' + t("applied") + '</b></p><div><button class="btn alt" data-act="takeback">' + t("takeBack") + "</button></div>" :
+    (p.noted ? '<p class="note"><b>✓ ' + t("noted") + '</b></p><div><button class="btn alt" data-act="recedit">' + t("edit") + "</button></div>" : p.done ? '<p class="note"><b>✓ ' + t("applied") + '</b></p><div><button class="btn alt" data-act="takeback">' + t("takeBack") + "</button></div>" :
       p.off ? '<p class="note"><b>' + t("off") + "</b></p>" :
       lack.length ? '<p class="note warn"><b>' + t("invalid") + "</b></p>" + lackText(lack) :
       '<p class="note"><b>✓ ' + t("valid") + "</b></p>" + uneven(x.give, x.get) + (clash.length ? '<p class="note warn">' + esc(t("clash", { c: names(clash) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "")) +
-    '<div class="row">' + (!p.done && !p.off && !lack.length ? '<button class="btn' + (p.mine ? "" : " alt") + '" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done || lack.length ? "" : '<button class="btn' + (p.mine || p.off ? " alt" : "") + '" data-act="applydeal">' + t(p.off ? "again" : "apply") + "</button>") + (p.done || p.off ? "" : '<button class="btn alt" data-act="editdeal">' + t("edit") + "</button>") + "</div>" +
+    '<div class="row">' + (!p.done && !p.off && !lack.length ? '<button class="btn' + (p.mine ? "" : " alt") + '" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done || lack.length ? "" : '<button class="btn' + (p.mine || p.off ? " alt" : "") + '" data-act="applydeal">' + t(p.off ? "again" : "apply") + "</button>") + (p.rec && p.off ? '<button class="btn alt" data-act="recedit">' + t("edit") + "</button>" : "") + (p.done || p.off ? "" : '<button class="btn alt" data-act="editdeal">' + t("edit") + "</button>") + "</div>" +
     (p.off || lack.length ? "" : '<div class="row"><button class="btn alt" data-act="picture">' + t("picture") + "</button></div>") +
-    (p.done ? "" : '<button class="quiet" data-act="flip" style="justify-self:start;padding-left:0">' + t("flip") + "</button>") + "</section>";
+    (p.done || p.rec ? "" : '<button class="quiet" data-act="flip" style="justify-self:start;padding-left:0">' + t("flip") + "</button>") + "</section>";
 }
 function openDeal(code) {
   fresh();
@@ -356,7 +357,7 @@ function openDeal(code) {
   var same = !saved(code) && S.deals.filter(function (p) { return idOf(p.code) === idOf(code); })[0];
   if (same && same.done) code = same.code;
   else if (same) { if (!same.from) same.from = same.code; same.code = code; save(); }
-  else if (!saved(code)) { S.deals.unshift({ code: code, mine: false, done: S.used.indexOf(idOf(code)) >= 0, date: today() }); S.deals = S.deals.slice(0, 100); save(); }
+  else if (!saved(code)) { S.deals.unshift({ code: code, mine: false, done: S.used.indexOf(idOf(code)) >= 0, date: today() }); S.deals = S.deals.slice(0, 500); save(); }
   tab = "match"; deal = code; fill = null; current = null; linkError = ""; editing = false;
   startPick(saved(code));
   render(); scrollTo(0, 0);
@@ -448,21 +449,34 @@ function fillGrid() {
 }
 function fillCount(m) { return fill.state.filter(function (v) { return v === m; }).length; }
 function fillModes() {
-  return [[2, "fillSpare"], [1, "fillNeed"]].map(function (m) {
+  return (fill.rec ? [[1, "recGive"], [2, "recGet"]] : [[2, "fillSpare"], [1, "fillNeed"]]).map(function (m) {
     return '<button data-mode="' + m[0] + '" aria-pressed="' + (fill.mode === m[0]) + '">' + t(m[1]) + " <b>" + fillCount(m[0]) + "</b></button>";
   }).join("");
 }
 function fillView() {
-  return '<div class="stack"><section class="panel"><h2>' + t("fillStart") + "</h2><label>" + t("theirNick") + '<input id="fillnick" maxlength="30" value="' + esc(fill.nick) + '"></label></section>' +
+  return '<div class="stack"><section class="panel"><h2>' + t(fill.rec ? "record" : "fillStart") + "</h2><label>" + t("theirNick") + '<input id="fillnick" maxlength="30" value="' + esc(fill.nick) + '"></label>' + (fill.rec ? "<label>" + t("date") + '<input type="date" id="filldate" value="' + esc(fill.date) + '"></label><label class="tick"><input type="checkbox" id="fillupdate"' + (fill.update ? " checked" : "") + ">" + t("apply") + "</label>" : "") + "</section>" +
     '<div class="tools"><div class="chips modes">' + fillModes() + '</div><input type="search" id="fillq" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(fill.q) + '" autocomplete="off"></div>' +
     '<div class="row" style="justify-content:end"><button class="quiet" data-act="fillall">' + t(!fill.all ? "showAll" : fill.mode === 2 ? "onlyMine" : "onlySpare") + "</button></div>" +
-    '<div id="fillgrid">' + fillGrid() + '</div><div class="dock"><button class="btn alt" data-act="fillcancel">' + t("cancel") + '</button><button class="btn" data-act="filldone">' + t("fillDone") + "</button></div></div>";
+    '<div id="fillgrid">' + fillGrid() + '</div><div class="dock"><button class="btn alt" data-act="fillcancel">' + t("cancel") + '</button><button class="btn" data-act="' + (fill.rec ? "recsave" : "filldone") + '">' + t(fill.rec ? "recSave" : "fillDone") + "</button></div></div>";
 }
 function startFill(p) { // p = a person already filled in, to correct them
   var r = p && L.readTrade(p.code, N);
   fill = { nick: r ? r.nick : "", state: r ? r.state : zeros(), was: zeros(), mode: 2, all: true, q: "", old: p ? p.code : null };
   tab = "match"; render(); scrollTo(0, 0);
 }
+// 记录换卡: the same picker for a trade that already happened; 1 = I gave it, 2 = I got it
+function startRecord(p) { // p = one already written down, to correct it
+  startFill(null);
+  fill.rec = true; fill.mode = 1; fill.date = p ? p.date : today(); fill.update = !(p && p.noted);
+  if (p) {
+    var d = L.readDeal(p.code, N);
+    fill.nick = d.partner; fill.old = p.code;
+    d.give.forEach(function (i) { fill.state[i] = 1; }); d.get.forEach(function (i) { fill.state[i] = 2; });
+  }
+  render();
+}
+function filled(v) { return CARDS.map(function (_, i) { return i; }).filter(function (i) { return fill.state[i] === v; }); }
+function notMine(l) { return fill.update ? l.filter(function (i) { return !have(i); }) : []; } // can't have given these
 function filledBy(code) { return S.people.filter(function (p) { return p.code === code && p.filled; })[0]; }
 
 function matchView() {
@@ -473,9 +487,9 @@ function matchView() {
   h += '<section class="panel" id="pastebox"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pasteTitle") + '">' + esc(draft.paste) +
     '</textarea><div class="row"><button class="btn" data-act="compare">' + t("compare") + '</button><button class="btn alt" data-act="fillstart">' + t("fillStart") + "</button></div></section>";
   if (!them && kinds(S)) h += '<section class="panel"><h2>' + t("offerTitle") + '</h2><div><button class="btn alt" data-act="offerpic">' + t("picture") + "</button></div></section>";
-  if (S.deals.length) h += '<section class="panel"><h2>' + t("deals") + "</h2>" + S.deals.map(function (p, k) {
+  h += '<section class="panel"><h2>' + t("deals") + '</h2><div><button class="btn alt" data-act="record">' + t("record") + "</button></div>" + S.deals.map(function (p, k) {
     var x = dealInfo(p);
-    return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-deal="' + k + '" style="text-align:left;min-width:0">' + esc(x.them) + ' <span class="tag">' + t(p.done ? "applied" : p.off ? "off" : lacking(p).length ? "invalid" : x.open ? "choosing" : "waiting") + '</span><br><span class="muted">' + esc(p.date) + " · " + t("picked", { a: x.give.length, b: x.get.length }) +
+    return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-deal="' + k + '" style="text-align:left;min-width:0">' + esc(x.them) + ' <span class="tag">' + t(p.noted ? "noted" : p.done ? "applied" : p.off ? "off" : lacking(p).length ? "invalid" : x.open ? "choosing" : "waiting") + '</span><br><span class="muted">' + esc(p.date) + " · " + t("picked", { a: x.give.length, b: x.get.length }) +
       '</span></button><button class="quiet" style="flex:none" data-dropdeal="' + k + '">' + t("remove") + "</button></div>";
   }).join("") + "</section>";
   if (S.people.length) h += '<section class="panel"><h2>' + t("saved") + "</h2>" + S.people.map(function (p, k) {
@@ -677,6 +691,36 @@ var acts = {
     S.people.unshift({ code: code, date: today(), filled: true });
     save(); openTrade(code);
   },
+  record: function () { startRecord(null); },
+  recedit: function () { startRecord(saved(deal)); },
+  recsave: function () { // the record, the counts and the history are saved together, or not at all
+    alone(function () {
+      if (!fill || !fill.rec) return; // tapped twice
+      fresh();
+      var give = filled(1), get = filled(2), who = fill.nick.trim(), no = notMine(give), was = JSON.stringify(S), a = S.have;
+      if (!give.length && !get.length) { toast(t("fillNone")); return; }
+      if (no.length) { toast(t("noneLeft", { c: names(no) })); return; }
+      var id = L.newId(), old = fill.old, p = { code: L.dealCode(give, get, N, id, S.nick.trim(), who), mine: true, done: true, rec: true, date: fill.date || today() };
+      var o = old && saved(old), d = o && o.noted && L.readDeal(old, N);
+      if (d) d.give.concat(d.get).forEach(function (i) { // being corrected, so its old history line goes too
+        var l = S.log[i] || [], at = l.map(function (x) { return x[1] === x[2] && (x[4] || "") === d.partner; }).indexOf(true);
+        if (at >= 0) l.splice(at, 1);
+        if (!l.length) delete S.log[i];
+      });
+      S.deals = S.deals.filter(function (x) { return x.code !== old; });
+      S.deals.unshift(p);
+      if (fill.update) {
+        var r = L.applyDeal(S, give, get, true);
+        S.have = r.have; S.keep = r.keep; S.used.push(id); noteAll(a, "deal", who);
+      } else {
+        p.noted = true;
+        give.concat(get).forEach(function (i) { note(i, a[i], a[i], "deal", who); });
+      }
+      save();
+      if (saveFailed) { S = JSON.parse(was); toast(t("notSaved")); return; }
+      openDeal(p.code);
+    });
+  },
   make: function () {
     if (!(pick.give.length + pick.get.length)) { toast(t("pickFirst")); return; }
     var id = L.newId(), open = !!choice(pick.give.length, pick.get.length), code = L.dealCode(pick.give, pick.get, N, id, S.nick, partner, open);
@@ -709,9 +753,9 @@ var acts = {
       if (!p) { render(); return; }
       if (p.done) { render(); toast(t("alreadyDone")); return; }
       if (dealInfo(p).open) { render(); return; }
-      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.have, k = S.keep, off = p.off, log = JSON.stringify(S.log);
+      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get, p.rec), a = S.have, k = S.keep, off = p.off, log = JSON.stringify(S.log);
       if (r.lack) { render(); toast(t("invalid")); return; }
-      S.have = r.have; S.keep = r.keep; p.done = true; p.off = false; S.used.push(x.id); noteAll(a, "deal");
+      S.have = r.have; S.keep = r.keep; p.done = true; p.off = false; S.used.push(x.id); noteAll(a, "deal", p.mine ? x.d.partner : x.d.maker);
       save();
       if (saveFailed) { S.have = a; S.keep = k; S.log = JSON.parse(log); p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
       render();
@@ -788,6 +832,7 @@ document.addEventListener("click", function (e) {
   else if (d.mode) { fill.mode = +d.mode; render(); }
   else if (d.fill) {
     var n = +d.fill, on = fill.state[n] !== fill.mode, before = on ? fill.state[n] : 0;
+    if (fill.rec && on && fill.mode === 1 && notMine([n]).length) { toast(t("noneLeft", { c: names([n]) })); return; }
     fill.state[n] = on ? fill.mode : fill.was[n]; // a card is on one side only; unticking puts it back on the side it came from
     fill.was[n] = before;
     b.setAttribute("aria-pressed", on); $(".modes").innerHTML = fillModes();
@@ -836,6 +881,8 @@ document.addEventListener("input", function (e) {
   var id = e.target.id;
   if (id === "q") { query = typed = e.target.value; showGrid(); searchUp(); }
   else if (id === "fillnick") fill.nick = e.target.value;
+  else if (id === "filldate") fill.date = e.target.value;
+  else if (id === "fillupdate") fill.update = e.target.checked;
   else if (id === "fillq") { fill.q = e.target.value; $("#fillgrid").innerHTML = fillGrid(); }
   else if (id === "paste" || id === "restore") draft[id] = e.target.value;
   else if (id === "mynick") { S.nick = e.target.value; save(); }

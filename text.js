@@ -20,6 +20,7 @@ var TEXT = {
   picked: "给 {a} 张，换 {b} 张", pickGive: "换 {b} 张，{a} 张给对方挑选", pickGet: "给 {a} 张，从 {b} 张里挑选",
   offerTitle: "我的换卡图", canGive: "我可以给出（{n}）", want: "我想要（{n}）",
   side: "{a} 给 {b}（{n}）", sideOpen: "{a} 给 {b}，可以挑（{n}）", choosing: "等对方挑", settle: "确定", onlyKept: "{c} 没有多的，自己留着 {n} 张", noneLeft: "{c} 你没有", useIt: "拿来换", toList: "返回", uneven: "不对等：{a} ⇄ {b}", nothing: "0 张",
+  record: "记录换卡", recGive: "我给出的", recGet: "我换到的", date: "日期", recSave: "保存", noted: "已记录", with: "和{a}换卡",
   iGive: "我给出（{n}）", iGet: "我换到（{n}）",
   sendCopy: "复制链接", apply: "更新我的卡", applied: "已更新", waiting: "未更新", alreadyDone: "已经更新过了",
   takeBack: "撤回", off: "已撤回", again: "重新更新", stuck: "{c} 已经换走，不能撤回",
