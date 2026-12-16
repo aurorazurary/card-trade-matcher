@@ -373,15 +373,21 @@ function offerLists() {
 }
 function drawOffer() {
   var o = offerLists(), me = S.nick.trim();
-  return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give, spare], [t("want", { n: o.get.length }), o.get]]);
+  return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give, spare, true], [t("want", { n: o.get.length }), o.get, null, true]]);
 }
-// each side is [heading, cards, the number to show on each card (a function), if any]
+// each side is [heading, cards, the number to show on each card (a function) if any, true to group by rarity with the rarest first]
 function drawCards(title, date, sides) {
   sides = sides.filter(function (s) { return s[1].length; });
   // long lists get smaller cards, so the picture stays a size people can open
   var many = sides.some(function (s) { return s[1].length > 20; }), W = 720, per = many ? 8 : 5, gap = many ? 8 : 16, cw = many ? 76 : 120, ch = Math.round(cw * 1.36), rh = ch + gap;
   var rows = function (l) { return Math.ceil(l.length / per); };
-  var H = 110 + sides.reduce(function (h, s) { return h + 70 + rows(s[1]) * rh; }, 0);
+  function groups(s) { // [label, cards]
+    if (!s[3]) return [["", s[1]]];
+    return ["top", "rare", "common"].map(function (k) {
+      return [t(k), s[1].filter(function (i) { return L.TIER[CARDS[i].g] === k; })];
+    }).filter(function (x) { return x[1].length; });
+  }
+  var H = 110 + sides.reduce(function (h, s) { return h + 70 + groups(s).reduce(function (a, x) { return a + (x[0] ? 34 : 0) + rows(x[1]) * rh; }, 0); }, 0);
   return Promise.all(sides.reduce(function (l, s) { return l.concat(s[1]); }, []).map(function (i) {
     return new Promise(function (ok, bad) { var im = new Image(); im.onload = function () { ok([i, im]); }; im.onerror = bad; im.src = pic(CARDS[i]); });
   })).then(function (list) {
@@ -394,7 +400,14 @@ function drawCards(title, date, sides) {
     sides.forEach(function (s) {
       g.textAlign = "left"; g.fillStyle = "#0a4644"; g.font = "700 22px" + f; g.fillText(s[0], 28, y + 28, W - 56);
       y += 48;
-      s[1].forEach(function (i, k) {
+      groups(s).forEach(function (x) {
+      if (x[0]) {
+        g.textAlign = "left"; g.fillStyle = "#107673"; g.font = "700 18px" + f; g.fillText(x[0], 28, y + 18);
+        var from = 28 + g.measureText(x[0]).width + 12;
+        g.fillStyle = "#73dfd7"; g.fillRect(from, y + 11, W - 28 - from, 2);
+        y += 34;
+      }
+      x[1].forEach(function (i, k) {
         var px = 28 + (k % per) * (cw + gap), py = y + Math.floor(k / per) * rh;
         g.drawImage(im[i], px, py, cw, ch);
         g.textAlign = "center";
@@ -404,7 +417,9 @@ function drawCards(title, date, sides) {
           g.fillStyle = "#073130"; g.font = "700 " + (many ? 22 : 30) + "px" + f; g.fillText(s[2](i), px + cw / 2, py + ch - (many ? 6 : 8));
         }
       });
-      y += rows(s[1]) * rh + 22;
+      y += rows(x[1]) * rh;
+      });
+      y += 22;
     });
     return c.toDataURL("image/png");
   });
