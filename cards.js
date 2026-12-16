@@ -63,7 +63,7 @@ var CARDS = [
 {"n": 61, "en": "Munchlax", "zh": "小卡比兽", "g": "error", "t": "ゴンベ gonbe camo army green 迷彩 军绿", "py": "xiaokabishou", "pi": "xkbs"},
 {"n": 62, "en": "Absol", "zh": "阿勃梭鲁", "g": "error", "t": "black white moon 黑白 月亮", "py": "abosuolu", "pi": "absl"},
 {"n": 63, "en": "Suicune ex", "zh": "水君", "g": "error", "t": "black 黑", "py": "shuijun", "pi": "sj"},
-{"n": 64, "en": "Oil painting", "zh": "油画风景", "g": "error", "t": "painted landscape monet 莫奈 colour chart 色卡", "py": "youhuafengjing", "pi": "yhfj"},
+{"n": 64, "en": "Ralts", "zh": "拉鲁拉丝", "g": "error", "t": "ラルトス rarutosu oil painting 油画风景 painted landscape monet 莫奈 colour chart 色卡", "py": "lalulasi", "pi": "llls"},
 {"n": 65, "en": "Dark Gengar", "zh": "黑暗耿鬼", "g": "error", "t": "gold black smile 金 黑 笑", "py": "heiangenggui", "pi": "hagg"},
 {"n": 66, "en": "Charmeleon", "zh": "火恐龙", "g": "error", "t": "skull candle red black 骷髅 蜡烛 红 黑", "py": "huokonglong", "pi": "hkl"},
 {"n": 67, "en": "Mew ex", "zh": "梦幻", "g": "error", "t": "black 黑", "py": "menghuan", "pi": "mh"},
