@@ -71,21 +71,22 @@ var Logic = (function () {
     return { have: o.have, keep: o.keep, nick: u.nick, streamer: u.streamer };
   }
   // 换卡单: a 4-character id, then for each card 0 = not in it, 1 = maker gives, 2 = maker gets
-  function dealCode(give, get, n, id, maker, partner) {
+  // Starts with O while one side still has to choose from the cards offered, X once it is settled
+  function dealCode(give, get, n, id, maker, partner, open) {
     var v = [], body = id, i;
     for (i = 0; i < n; i++) v.push(give.indexOf(i) >= 0 ? 1 : get.indexOf(i) >= 0 ? 2 : 0);
     for (i = 0; i < n; i += 3) body += B64[v[i] * 16 + (v[i + 1] || 0) * 4 + (v[i + 2] || 0)];
-    return seal("X", body, maker, partner);
+    return seal(open ? "O" : "X", body, maker, partner);
   }
   function readDeal(code, n) {
-    var u = unseal("X", code, 4 + Math.ceil(n / 3)), give = [], get = [];
+    var len = 4 + Math.ceil(n / 3), o = unseal("O", code, len), u = o || unseal("X", code, len), give = [], get = [];
     if (!u) return null;
     for (var i = 0; i < n; i++) {
       var v = (B64.indexOf(u.body[4 + Math.floor(i / 3)]) >> (4 - (i % 3) * 2)) & 3;
       if (v === 3) return null;
       if (v === 1) give.push(i); else if (v === 2) get.push(i);
     }
-    return give.length + get.length ? { id: u.body.slice(0, 4), give: give, get: get, maker: u.nick, partner: u.streamer } : null;
+    return give.length + get.length ? { id: u.body.slice(0, 4), give: give, get: get, maker: u.nick, partner: u.streamer, open: !!o } : null;
   }
   function newId() {
     var s = "";
@@ -112,7 +113,7 @@ var Logic = (function () {
   }
   // Accepts a whole link, a message containing one, or a bare code
   function findCode(text) {
-    var m = String(text).match(/[TBCX]1\.[A-Za-z0-9_-]+\.[^.\s#]*\.[^.\s#]*\.[A-Za-z0-9_-]{2}/);
+    var m = String(text).match(/[TBCXO]1\.[A-Za-z0-9_-]+\.[^.\s#]*\.[^.\s#]*\.[A-Za-z0-9_-]{2}/);
     return m ? m[0] : null;
   }
 

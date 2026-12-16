@@ -9,7 +9,7 @@ function ones() { return CARDS.map(function () { return 1; }); }
 function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
 var corrupt = false, saveFailed = false;
 function load() {
-  var d = { have: zeros(), keep: ones(), nick: "", streamer: "", people: [], deals: [], used: [], old: [], backup: "", guided: false };
+  var d = { have: zeros(), keep: ones(), nick: "", people: [], deals: [], used: [], old: [], backup: "", guided: false };
   var raw = null;
   // the old version's data is only read, never changed, so it stays as a spare copy
   try { raw = localStorage.getItem(KEY) || localStorage.getItem(OLD); } catch (e) { saveFailed = true; }
@@ -19,7 +19,7 @@ function load() {
     if (!s.have) Object.assign(s, L.fromOld(zeros().map(function (_, i) { return count(s.in[i]); }), zeros().map(function (_, i) { return count(s.out[i]); })));
     d.have = d.have.map(function (_, i) { return count(s.have[i]); });
     d.keep = d.keep.map(function (_, i) { return count(s.keep[i]); });
-    ["nick", "streamer", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
+    ["nick", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
     d.guided = !!s.guided;
     if (Array.isArray(s.people)) d.people = s.people.filter(function (p) { return p && L.readTrade(p.code, N); });
     if (Array.isArray(s.deals)) d.deals = s.deals.filter(function (p) { return p && L.readDeal(p.code, N); });
@@ -51,7 +51,7 @@ function alone(work) {
 
 var tab = "cards", query = "", typed = "", // what is being searched, and what is in the box
    rarity = "all", status = "all";
-var deal = null, pick = { give: [], get: [] }, partner = ""; // 换卡单 being viewed or made
+var deal = null, editing = false, pick = { give: [], get: [] }, partner = ""; // 换卡单 being viewed or made
 var fill = null; // another person's cards being tapped in: { nick, state, mode: 2 spare / 1 needs, all, old }
 var current = null, linkError = "", pending = null, draft = { paste: "", restore: "" };
 
@@ -235,19 +235,18 @@ function half(title, list, side) {
   return '<section class="panel"><h3>' + t(title, { n: list.length }) + "</h3>" + (list.length ? mini(list, side) : '<p class="muted">' + t("nobody") + "</p>") + "</section>";
 }
 function comparison(them) {
-  var h = "<div><h2>" + esc(them.nick || t("someone")) + (them.streamer ? ' <span class="muted">· ' + esc(them.streamer) + "</span>" : "") + '</h2>' + (filledBy(current) ? '<button class="btn alt" data-act="filledit" style="margin-top:8px">' + t("fillEdit") + "</button>" : "") + "</div>";
+  var h = "<div><h2>" + esc(them.nick || t("someone")) + '</h2>' + (filledBy(current) ? '<button class="btn alt" data-act="filledit" style="margin-top:8px">' + t("fillEdit") + "</button>" : "") + "</div>";
   if (!kinds(S)) {
     var all = [];
     them.state.forEach(function (v, i) { if (v === 2) all.push(i); });
     return h + '<div class="panel"><p>' + t("emptyMine") + '</p><div class="row"><button class="btn" data-go="cards">' + t("addCards") + '</button><button class="btn alt" data-go="share">' + t("restoreGo") + "</button></div></div>" +
       '<section class="panel"><h3>' + t("theirSpare", { n: all.length }) + "</h3>" + mini(all) + "</section>";
   }
-  var m = L.match(L.summary(S), them.state), a = S.streamer.trim(), b = them.streamer.trim();
-  if (a && b && a.toLowerCase() !== b.toLowerCase()) h += '<p class="note warn">' + esc(t("diffStreamer", { a: a, b: b })) + "</p>";
+  var m = L.match(L.summary(S), them.state);
   var e = L.evenSwaps(m, CARDS);
   var parts = ["top", "rare", "common"].filter(function (k) { return e[k]; }).map(function (k) { return t(k) + " " + e[k]; });
   return h + (parts.length ? '<p class="note"><b>' + t("even", { s: parts.join(" · ") }) + "</b></p>" : "") +
-    '<div class="two">' + half("youGet", m.get, "get") + half("youGive", m.give, "give") + "</div>" +
+    '<div class="two">' + half("youGet", m.get, "get") + half("youGive", m.give, "give") + "</div>" + (m.get.length + m.give.length ? '<div><button class="btn alt" data-act="offerpic">' + t("picture") + "</button></div>" : "") +
     (m.get.length || m.give.length ? '<section class="panel" id="maker"><h3>' + t("deal") + '</h3><div class="two"><label>' + t("myNick") + '<input id="mynick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' +
       t("theirNick") + '<input id="partner" maxlength="30" value="' + esc(partner) + '"></label></div><div id="picked">' + pickedText() + '</div><div><button class="btn" data-act="make">' + t("make") + "</button></div></section>" : "");
 }
@@ -262,69 +261,119 @@ function uneven(give, get) {
   var a = side(give), b = side(get);
   return a === b ? "" : '<p class="note warn">' + t("uneven", { a: a, b: b }) + "</p>";
 }
+// Different numbers on the two sides (and neither empty): the bigger side is a choice, not a promise
+function choice(a, b) { return a && b && a !== b ? (a > b ? "give" : "get") : ""; }
 function pickedText() {
-  var a = pick.give.length, b = pick.get.length;
+  var a = pick.give.length, b = pick.get.length, c = !deal && choice(a, b);
+  if (c) return "<b>" + t(c === "give" ? "pickGive" : "pickGet", { a: a, b: b }) + "</b>";
+  if (deal && !editing && !(a && b)) return ""; // nothing chosen yet
   return a + b ? "<b>" + t("picked", { a: a, b: b }) + "</b>" + uneven(pick.give, pick.get) : "";
 }
 
-// ---- 换卡单. A saved one is { code, mine: I made it, done: my cards were updated, off: taken back, date }
+// ---- 换卡单. A saved one is { code, mine: I made it, done: my cards were updated, off: taken back, date,
+// from: code of everything that could be chosen, kept so a settled one can still be changed }
 function saved(code) { return S.deals.filter(function (p) { return p.code === code; })[0]; }
 function dealInfo(p) {
   var d = L.readDeal(p.code, N);
-  return { id: d.id, give: p.mine ? d.give : d.get, get: p.mine ? d.get : d.give, me: (p.mine ? d.maker : d.partner) || t("me"), them: (p.mine ? d.partner : d.maker) || t("someone"), d: d };
+  return { id: d.id, give: p.mine ? d.give : d.get, get: p.mine ? d.get : d.give, me: (p.mine ? d.maker : d.partner) || t("me"), them: (p.mine ? d.partner : d.maker) || t("someone"), open: d.open, d: d };
 }
 // cards this trade needs that I can no longer give; any at all makes the 换卡单 invalid
-function lacking(p) { var x = dealInfo(p); return p.done ? [] : L.applyDeal(S, x.give, x.get).lack || []; }
+function lacking(p) { var x = dealInfo(p); return p.done || x.open ? [] : L.applyDeal(S, x.give, x.get).lack || []; }
 function names(l) { return l.map(function (i) { return CARDS[i].n + "号 " + name(CARDS[i]); }).join("、") || "-"; }
 function dealLink() { return location.href.split("#")[0] + "#" + deal; }
+function startPick(p) { // what is ticked when choosing begins: everything, except the side still to be chosen
+  var x = dealInfo(p), c = x.open && choice(x.give.length, x.get.length);
+  pick = { give: c === "give" ? [] : x.give.slice(), get: c === "get" ? [] : x.get.slice() };
+}
+function chooseView(p, x) {
+  var f = p.from && L.readDeal(p.from, N), all = { give: x.give, get: x.get };
+  if (f) ["give", "get"].forEach(function (k) {
+    var more = p.mine ? f[k] : f[k === "give" ? "get" : "give"];
+    all[k] = x[k].concat(more.filter(function (i) { return x[k].indexOf(i) < 0; }));
+  });
+  var gone = x.open ? all.give.filter(function (i) { return !spare(i); }) : [];
+  return '<section class="panel"><div><p class="muted">' + esc(p.date) + "</p><h2>" + esc(p.mine ? x.me + " ⇄ " + x.them : t("from", { a: x.them })) + "</h2></div>" +
+    '<div class="two"><div class="stack"><h3>' + t("iGet", { n: all.get.length }) + "</h3>" + mini(all.get, "get") + '</div><div class="stack"><h3>' + t("iGive", { n: all.give.length }) + "</h3>" + mini(all.give, "give") + "</div></div>" +
+    (gone.length ? '<p class="note warn">' + esc(t("goneN", { c: names(gone) })) + "</p>" : "") + '<div id="picked">' + pickedText() + "</div>" +
+    '<div class="row"><button class="btn" data-act="settle">' + t("settle") + "</button>" + (x.open ? '<button class="btn alt" data-act="picture">' + t("picture") + '</button><button class="btn alt" data-act="senddeal">' + t("sendCopy") + "</button>" :
+      '<button class="btn alt" data-act="stopedit">' + t("cancel") + "</button>") + "</div>" +
+    (x.open ? '<button class="quiet" data-act="flip" style="justify-self:start;padding-left:0">' + t("flip") + "</button>" : "") + "</section>";
+}
 function dealView() {
-  var p = saved(deal), x = dealInfo(p), lack = lacking(p), dup = x.get.filter(have);
+  var p = saved(deal), x = dealInfo(p);
+  if (!p.done && !p.off && (x.open || editing)) return chooseView(p, x);
+  var lack = lacking(p), dup = x.get.filter(have);
   var clash = x.give.filter(function (i) {
-    var others = S.deals.filter(function (o) { return o !== p && !o.done && !o.off && !lacking(o).length && dealInfo(o).give.indexOf(i) >= 0; }).length;
+    var others = S.deals.filter(function (o) { return o !== p && !o.done && !o.off && !dealInfo(o).open && !lacking(o).length && dealInfo(o).give.indexOf(i) >= 0; }).length;
     return others && others >= spare(i);
   });
-  return '<section class="panel"><div><p class="muted">' + t("dealNo", { id: x.id }) + " · " + esc(p.date) + "</p><h2>" + esc(p.mine ? x.me + " ⇄ " + x.them : t("from", { a: x.them })) + "</h2></div>" +
+  return '<section class="panel"><div><p class="muted">' + esc(p.date) + "</p><h2>" + esc(p.mine ? x.me + " ⇄ " + x.them : t("from", { a: x.them })) + "</h2></div>" +
     '<div class="two"><div class="stack"><h3>' + t("iGet", { n: x.get.length }) + "</h3>" + mini(x.get) + '</div><div class="stack"><h3>' + t("iGive", { n: x.give.length }) + "</h3>" + mini(x.give) + "</div></div>" +
     (p.done ? '<p class="note"><b>✓ ' + t("applied") + '</b></p><div><button class="btn alt" data-act="takeback">' + t("takeBack") + "</button></div>" :
       p.off ? '<p class="note"><b>' + t("off") + "</b></p>" :
       lack.length ? '<p class="note warn"><b>' + esc(t("invalidWhy", { c: names(lack) })) + "</b></p>" :
       '<p class="note"><b>✓ ' + t("valid") + "</b></p>" + uneven(x.give, x.get) + (clash.length ? '<p class="note warn">' + esc(t("clash", { c: names(clash) })) + "</p>" : "") + (dup.length ? '<p class="note warn">' + esc(t("already", { c: names(dup) })) + "</p>" : "")) +
-    '<div class="row">' + (p.mine && !p.done && !p.off && !lack.length ? '<button class="btn" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done || lack.length ? "" : '<button class="btn' + (p.mine || p.off ? " alt" : "") + '" data-act="applydeal">' + t(p.off ? "again" : "apply") + "</button>") + "</div>" +
+    '<div class="row">' + (!p.done && !p.off && !lack.length ? '<button class="btn' + (p.mine ? "" : " alt") + '" data-act="senddeal">' + t("sendCopy") + "</button>" : "") + (p.done || lack.length ? "" : '<button class="btn' + (p.mine || p.off ? " alt" : "") + '" data-act="applydeal">' + t(p.off ? "again" : "apply") + "</button>") + (p.done || p.off ? "" : '<button class="btn alt" data-act="editdeal">' + t("edit") + "</button>") + "</div>" +
     (p.off || lack.length ? "" : '<div class="row"><button class="btn alt" data-act="tostreamer">' + t("forStreamer") + '</button><button class="btn alt" data-act="picture">' + t("picture") + "</button></div>") +
     (p.done ? "" : '<button class="quiet" data-act="flip" style="justify-self:start;padding-left:0">' + t("flip") + "</button>") + "</section>";
 }
 function openDeal(code) {
   fresh();
-  if (!saved(code)) { S.deals.unshift({ code: code, mine: false, done: S.used.indexOf(idOf(code)) >= 0, date: today() }); S.deals = S.deals.slice(0, 100); save(); }
-  tab = "match"; deal = code; fill = null; current = null; linkError = "";
+  // the same 换卡单 with different cards: the other person chose, or one of us changed it
+  var same = !saved(code) && S.deals.filter(function (p) { return idOf(p.code) === idOf(code); })[0];
+  if (same && same.done) code = same.code;
+  else if (same) { if (!same.from) same.from = same.code; same.code = code; save(); }
+  else if (!saved(code)) { S.deals.unshift({ code: code, mine: false, done: S.used.indexOf(idOf(code)) >= 0, date: today() }); S.deals = S.deals.slice(0, 100); save(); }
+  tab = "match"; deal = code; fill = null; current = null; linkError = ""; editing = false;
+  startPick(saved(code));
   render(); scrollTo(0, 0);
 }
 function drawDeal() { // a picture both people and the streamer can keep
-  var x = dealInfo(saved(deal)), d = x.d, a = d.maker || "A", b = d.partner || "B";
-  var W = 720, cw = 120, ch = 163, per = 5, rows = function (l) { return Math.ceil(l.length / per); };
-  var sides = [[a + " 给 " + b, d.give], [b + " 给 " + a, d.get]].filter(function (s) { return s[1].length; });
-  var H = 110 + sides.reduce(function (h, s) { return h + 56 + rows(s[1]) * (ch + 36) + 14; }, 0);
-  return Promise.all(d.give.concat(d.get).map(function (i) {
+  var p = saved(deal), d = L.readDeal(p.code, N), a = d.maker || "A", b = d.partner || "B", c = d.open && choice(d.give.length, d.get.length);
+  return drawCards(t("deal"), p.date, [[t(c === "give" ? "sideOpen" : "side", { a: a, b: b, n: d.give.length }), d.give], [t(c === "get" ? "sideOpen" : "side", { a: b, b: a, n: d.get.length }), d.get]]);
+}
+// For people who don't use links: what I can give and what I want, with one person or in general
+function offerLists() {
+  var mine = L.summary(S), them = current && L.readTrade(current, N), m = them && L.match(mine, them.state);
+  function all(v) { return CARDS.map(function (_, i) { return i; }).filter(function (i) { return mine[i] === v; }); }
+  return m ? { give: m.give, get: m.get, them: them.nick } : { give: all(2), get: all(1), them: "" };
+}
+function drawOffer() {
+  var o = offerLists(), me = S.nick.trim();
+  return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give], [t("want", { n: o.get.length }), o.get]]);
+}
+function drawCards(title, date, sides) {
+  sides = sides.filter(function (s) { return s[1].length; });
+  // long lists get smaller cards, so the picture stays a size people can open
+  var many = sides.some(function (s) { return s[1].length > 20; }), W = 720, per = many ? 8 : 5, gap = many ? 8 : 16, cw = many ? 76 : 120, ch = Math.round(cw * 1.36), rh = ch + (many ? 26 : 36);
+  var rows = function (l) { return Math.ceil(l.length / per); };
+  var H = 110 + sides.reduce(function (h, s) { return h + 70 + rows(s[1]) * rh; }, 0);
+  return Promise.all(sides.reduce(function (l, s) { return l.concat(s[1]); }, []).map(function (i) {
     return new Promise(function (ok, bad) { var im = new Image(); im.onload = function () { ok([i, im]); }; im.onerror = bad; im.src = pic(CARDS[i]); });
   })).then(function (list) {
     var im = {}, c = document.createElement("canvas"), g, y = 110, f = ' system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
     list.forEach(function (p) { im[p[0]] = p[1]; });
     c.width = W * 2; c.height = H * 2; g = c.getContext("2d"); g.scale(2, 2);
     g.fillStyle = "#f5fcf8"; g.fillRect(0, 0, W, H); g.fillStyle = "#9af2d1"; g.fillRect(0, 0, W, 84);
-    g.fillStyle = "#073130"; g.font = "700 30px" + f; g.fillText(t("dealNo", { id: d.id }), 28, 53);
-    g.font = "18px" + f; g.textAlign = "right"; g.fillText(saved(deal).date, W - 28, 51);
+    g.fillStyle = "#073130"; g.font = "700 30px" + f; g.fillText(title, 28, 53, W - 180);
+    g.font = "18px" + f; g.textAlign = "right"; g.fillText(date, W - 28, 51);
     sides.forEach(function (s) {
-      g.textAlign = "left"; g.fillStyle = "#0a4644"; g.font = "700 22px" + f; g.fillText(s[0] + "（" + s[1].length + "）", 28, y + 28, W - 56);
+      g.textAlign = "left"; g.fillStyle = "#0a4644"; g.font = "700 22px" + f; g.fillText(s[0], 28, y + 28, W - 56);
       y += 48;
       s[1].forEach(function (i, k) {
-        var px = 28 + (k % per) * (cw + 16), py = y + Math.floor(k / per) * (ch + 36);
+        var px = 28 + (k % per) * (cw + gap), py = y + Math.floor(k / per) * rh;
         g.drawImage(im[i], px, py, cw, ch);
-        g.textAlign = "center"; g.fillStyle = "#17302c"; g.font = "15px" + f; g.fillText(CARDS[i].n + "号 " + name(CARDS[i]), px + cw / 2, py + ch + 20, cw + 10);
+        g.textAlign = "center"; g.fillStyle = "#17302c"; g.font = (many ? 11 : 15) + "px" + f; g.fillText(CARDS[i].n + "号 " + name(CARDS[i]), px + cw / 2, py + ch + (many ? 15 : 20), cw + gap - 4);
       });
-      y += rows(s[1]) * (ch + 36) + 22;
+      y += rows(s[1]) * rh + 22;
     });
     return c.toDataURL("image/png");
   });
+}
+function showPicture(drawn, label, file) {
+  drawn.then(function (url) {
+    bigSheet(label, '<img class="full" src="' + url + '" alt="' + esc(label) + '"><div class="row"><a class="btn" download="' + file + '.png" href="' + url + '">' + t("download") + '</a><button class="btn alt" data-act="close">' + t("close") + "</button></div>");
+  }).catch(function () { toast(t("noPicture")); });
 }
 // ---- 帮对方填
 function fillList() {
@@ -367,14 +416,15 @@ function matchView() {
   var h = '<div class="stack">' + (deal && saved(deal) ? dealView() : "") + (linkError ? '<p class="note warn">' + t(linkError) + "</p>" : "") + (them ? comparison(them) : "");
   h += '<section class="panel" id="pastebox"><h2>' + t("pasteTitle") + '</h2><textarea id="paste" aria-label="' + t("pasteTitle") + '">' + esc(draft.paste) +
     '</textarea><div class="row"><button class="btn" data-act="compare">' + t("compare") + '</button><button class="btn alt" data-act="fillstart">' + t("fillStart") + "</button></div></section>";
+  if (!them && !deal && kinds(S)) h += '<section class="panel"><h2>' + t("offerTitle") + '</h2><div><button class="btn alt" data-act="offerpic">' + t("picture") + "</button></div></section>";
   if (S.deals.length) h += '<section class="panel"><h2>' + t("deals") + "</h2>" + S.deals.map(function (p, k) {
     var x = dealInfo(p);
-    return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-deal="' + k + '" style="text-align:left;min-width:0">' + esc(x.them) + ' <span class="tag">' + t(p.done ? "doneOn" : p.off ? "off" : lacking(p).length ? "invalid" : "waiting") + '</span><br><span class="muted">' + x.id + " · " + esc(p.date) + " · " + t("picked", { a: x.give.length, b: x.get.length }) +
+    return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-deal="' + k + '" style="text-align:left;min-width:0">' + esc(x.them) + ' <span class="tag">' + t(p.done ? "applied" : p.off ? "off" : x.open ? "choosing" : lacking(p).length ? "invalid" : "waiting") + '</span><br><span class="muted">' + esc(p.date) + " · " + t("picked", { a: x.give.length, b: x.get.length }) +
       '</span></button><button class="quiet" style="flex:none" data-dropdeal="' + k + '">' + t("remove") + "</button></div>";
   }).join("") + "</section>";
   if (S.people.length) h += '<section class="panel"><h2>' + t("saved") + "</h2>" + S.people.map(function (p, k) {
     var r = L.readTrade(p.code, N);
-    return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-person="' + k + '" style="text-align:left;min-width:0">' + esc(r.nick || t("someone")) + (r.streamer ? " · " + esc(r.streamer) : "") +
+    return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="quiet" data-person="' + k + '" style="text-align:left;min-width:0">' + esc(r.nick || t("someone")) +
       '<br><span class="muted">' + esc(p.date) + '</span></button><button class="quiet" style="flex:none" data-drop="' + k + '">' + t("remove") + "</button></div>";
   }).join("") + "</section>";
   return h + "</div>";
@@ -392,11 +442,10 @@ function openTrade(text) {
   current = r ? code : null;
   linkError = r ? "" : code && L.readBackup(code, N) ? "isBackup" : "badLink";
   var known = S.people.some(function (p) { return p.code === code; });
-  if (r && !known && code !== L.tradeCode(S, S.nick, S.streamer)) {
+  if (r && !known && code !== L.tradeCode(S, S.nick, "")) {
     // a newer link from the same named person replaces their old one
     S.people = S.people.filter(function (p) {
-      var o = L.readTrade(p.code, N);
-      return !(r.nick && o.nick === r.nick && o.streamer === r.streamer);
+      return !(r.nick && L.readTrade(p.code, N).nick === r.nick);
     });
     S.people.unshift({ code: code, date: today() });
     S.people = S.people.slice(0, 50);
@@ -407,12 +456,11 @@ function openTrade(text) {
 }
 
 // ---- Share & backup
-function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S, S.nick, S.streamer); }
-function backup() { return L.backupCode(S, S.nick, S.streamer); }
+function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S, S.nick, ""); }
+function backup() { return L.backupCode(S, S.nick, ""); }
 function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
 function shareView() {
-  return '<div class="two"><div class="stack"><section class="panel" id="linkbox"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label><label>' + t("streamer") +
-    '<input id="streamer" maxlength="30" value="' + esc(S.streamer) + '"></label>' +
+  return '<div class="two"><div class="stack"><section class="panel" id="linkbox"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label>' +
     '<textarea id="link" readonly aria-label="' + t("linkTitle") + '">' + esc(tradeLink()) + '</textarea><div><button class="btn" data-act="copylink">' + t("copyLink") + "</button></div>" +
     "</section>" +
     "</div>" +
@@ -438,7 +486,7 @@ function when(at) {
 function applyBackup(b) {
   fresh();
   setAside();
-  S.have = b.have; S.keep = b.keep; S.nick = b.nick || S.nick; S.streamer = b.streamer || S.streamer; S.backup = backup();
+  S.have = b.have; S.keep = b.keep; S.nick = b.nick || S.nick; S.backup = backup();
   pending = null; draft.restore = ""; save(); render();
   toast(t("restored"));
 }
@@ -530,16 +578,28 @@ var acts = {
   },
   make: function () {
     if (!(pick.give.length + pick.get.length)) { toast(t("pickFirst")); return; }
-    var code = L.dealCode(pick.give, pick.get, N, L.newId(), S.nick, partner);
+    var id = L.newId(), open = !!choice(pick.give.length, pick.get.length), code = L.dealCode(pick.give, pick.get, N, id, S.nick, partner, open);
+    var m = L.match(L.summary(S), L.readTrade(current, N).state);
     fresh();
-    S.deals.unshift({ code: code, mine: true, done: false, date: today() }); save();
-    pick = { give: [], get: [] };
+    S.deals.unshift({ code: code, from: open ? code : L.dealCode(m.give, m.get, N, id, S.nick, partner, true), mine: true, done: false, date: today() }); save();
     openDeal(code);
+  },
+  editdeal: function () { editing = true; startPick(saved(deal)); render(); },
+  stopedit: function () { editing = false; render(); },
+  settle: function () { // the cards ticked now become the 换卡单; its number stays the same
+    if (!(pick.give.length + pick.get.length)) { toast(t("pickFirst")); return; }
+    fresh();
+    var p = saved(deal);
+    if (!p || p.done) { render(); return; }
+    var d = L.readDeal(p.code, N);
+    if (!p.from) p.from = p.code;
+    p.code = deal = L.dealCode(p.mine ? pick.give : pick.get, p.mine ? pick.get : pick.give, N, d.id, d.maker, d.partner);
+    editing = false; save(); render(); scrollTo(0, 0);
   },
   senddeal: function () { copy(t("dealMsg", { a: dealInfo(saved(deal)).me, l: dealLink() }), function () { toast(t("copied")); }); },
   tostreamer: function () {
     var d = L.readDeal(deal, N);
-    copy(t("streamerMsg", { id: d.id, a: d.maker || "A", b: d.partner || "B", x: names(d.give), y: names(d.get) }), function () { toast(t("copied")); });
+    copy(t("streamerMsg", { a: d.maker || "A", b: d.partner || "B", x: names(d.give), y: names(d.get) }), function () { toast(t("copied")); });
   },
   applydeal: function () {
     var code = deal;
@@ -550,6 +610,7 @@ var acts = {
       var p = saved(code);
       if (!p) { render(); return; }
       if (p.done) { render(); toast(t("alreadyDone")); return; }
+      if (dealInfo(p).open) { render(); return; }
       var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.have, k = S.keep, off = p.off;
       if (r.lack) { render(); toast(t("invalid")); return; }
       S.have = r.have; S.keep = r.keep; p.done = true; p.off = false; S.used.push(x.id);
@@ -575,13 +636,9 @@ var acts = {
       render();
     });
   },
-  flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); render(); },
-  picture: function () {
-    var id = L.readDeal(deal, N).id;
-    drawDeal().then(function (url) {
-      bigSheet(t("deal"), '<img class="full" src="' + url + '" alt="' + t("dealNo", { id: id }) + '"><div class="row"><a class="btn" download="huanka-' + id + '.png" href="' + url + '">' + t("download") + '</a><button class="btn alt" data-act="close">' + t("close") + "</button></div>");
-    }).catch(function () { toast(t("noPicture")); });
-  },
+  flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); startPick(p); render(); },
+  picture: function () { showPicture(drawDeal(), t("deal"), "huanka-" + saved(deal).date); },
+  offerpic: function () { showPicture(drawOffer(), t("offerTitle"), "huanka-" + today()); },
   copylink: function () { copy(tradeLink(), function () { toast(t("copied")); }); },
   copyback: function () { var b = backup(); copy(b, function () { S.backup = b; save(); render(); toast(t("copied")); }); },
   restore: function () {
@@ -667,8 +724,8 @@ document.addEventListener("input", function (e) {
   else if (id === "paste" || id === "restore") draft[id] = e.target.value;
   else if (id === "mynick") { S.nick = e.target.value; save(); }
   else if (id === "partner") partner = e.target.value;
-  else if (id === "nick" || id === "streamer") {
-    S[id] = e.target.value; save();
+  else if (id === "nick") {
+    S.nick = e.target.value; save();
     $("#link").value = tradeLink(); $("#back").value = backup(); $("#backstate").textContent = t(backState());
   }
 });
