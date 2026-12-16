@@ -134,7 +134,9 @@ dialog.small::backdrop { background: rgba(0, 0, 0, .15); }
 .step button:disabled { background: #edf4f1; color: #8aa09a; }
 #guide { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
 #guide::backdrop { background: none; }
-#guide .ring { position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .55); pointer-events: none; }
+#guide .dim { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); pointer-events: none; }
+.guiding header { position: sticky; top: 0; z-index: 3; }
+.guiding main * { scroll-margin-top: 90px; }
 #guide .tip { position: absolute; width: min(360px, calc(100vw - 24px)); background: var(--surface); border-radius: 18px; padding: 16px 18px; display: grid; gap: 8px; }
 #guide .gap { flex: 1; }
 #guide .quiet { padding-left: 0; }

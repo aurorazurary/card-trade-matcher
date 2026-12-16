@@ -529,7 +529,8 @@ function showStep(k) {
   step = k;
   var g = GUIDE[k], d = $("#guide"), last = k === GUIDE.length - 1;
   if (g.tab && g.tab !== tab) { tab = g.tab; render(); }
-  d.innerHTML = '<div class="ring"></div><div class="tip"><p class="muted">' + (k + 1) + " / " + GUIDE.length + "</p><h2>" + g.title + '</h2><div class="row">' +
+  document.body.classList.add("guiding"); // keeps the page tabs on screen
+  d.innerHTML = '<div class="dim"></div><div class="tip"><p class="muted"><b>' + t(g.tab) + "</b> · " + (k + 1) + " / " + GUIDE.length + "</p><h2>" + g.title + '</h2><div class="row">' +
     (last ? "" : '<button class="quiet" data-act="skip">' + t("skip") + "</button>") + '<span class="gap"></span>' + (k ? '<button class="btn alt" data-act="back">' + t("back") + "</button>" : "") +
     '<button class="btn" data-act="next">' + t(last ? "done" : "next") + "</button></div></div>";
   if (!d.open) d.showModal();
@@ -538,23 +539,31 @@ function showStep(k) {
   placeGuide();
   d.querySelector('[data-act="next"]').focus({ preventScroll: true });
 }
+// everything is dimmed except these boxes: the page tab, and the part being explained
+function holes(l) {
+  return 'path(evenodd, "M0 0H' + innerWidth + "V" + innerHeight + "H0Z" + l.map(function (b) {
+    var q = 12, w = b.width - 2 * q, v = Math.max(0, b.height - 2 * q);
+    return "M" + (b.left + q) + " " + b.top + "h" + w + "a12 12 0 0 1 12 12v" + v + "a12 12 0 0 1 -12 12h" + -w + "a12 12 0 0 1 -12 -12v" + -v + "a12 12 0 0 1 12 -12Z";
+  }).join("") + '")';
+}
 function placeGuide() {
   var d = $("#guide");
   if (!d.open) return;
-  var at = GUIDE[step].at && $(GUIDE[step].at), ring = d.querySelector(".ring"), tip = d.querySelector(".tip"), h = tip.offsetHeight, w = tip.offsetWidth;
+  var at = GUIDE[step].at && $(GUIDE[step].at), dim = d.querySelector(".dim"), nav = $("nav [aria-current]").getBoundingClientRect(), tip = d.querySelector(".tip"), h = tip.offsetHeight, w = tip.offsetWidth;
   if (!at) {
-    ring.style.cssText = "left:50%;top:50%;width:0;height:0";
+    dim.style.clipPath = holes([nav]);
     tip.style.cssText = "left:" + (innerWidth - w) / 2 + "px;top:" + (innerHeight - h) / 2 + "px";
     return;
   }
-  var r = at.getBoundingClientRect(), top = Math.max(r.top - 6, 4), end = Math.min(r.bottom + 6, innerHeight - 4);
-  var y = end + 12 + h <= innerHeight - 8 ? end + 12 : top - 12 - h >= 8 ? top - 12 - h : innerHeight - h - 8;
-  ring.style.cssText = "left:" + (r.left - 6) + "px;top:" + top + "px;width:" + (r.width + 12) + "px;height:" + (end - top) + "px";
+  var r = at.getBoundingClientRect(), top = Math.max(r.top - 6, nav.bottom + 6), end = Math.min(r.bottom + 6, innerHeight - 4);
+  var y = end + 12 + h <= innerHeight - 8 ? end + 12 : top - 12 - h >= nav.bottom + 8 ? top - 12 - h : innerHeight - h - 8;
+  dim.style.clipPath = holes([nav, { left: r.left - 6, top: top, width: r.width + 12, height: end - top }]);
   tip.style.cssText = "top:" + y + "px;left:" + Math.max(12, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 12)) + "px";
 }
 addEventListener("resize", function () { applyCols(); placeGuide(); });
 addEventListener("scroll", placeGuide, { passive: true });
 $("#guide").addEventListener("close", function () { // finished, skipped or Esc: back to where they were
+  document.body.classList.remove("guiding");
   S.guided = true; save();
   deal = before.deal; tab = before.tab; rarity = before.rarity; status = before.status; cols = before.cols;
   render(); scrollTo(0, before.y);
