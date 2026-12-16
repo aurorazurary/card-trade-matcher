@@ -29,7 +29,7 @@ var TEXT = {
   dealMsg: "{a} 想和你换卡\n{l}",
 
   linkTitle: "换卡链接", nick: "昵称", copyLink: "复制链接", copied: "已复制", copyFail: "复制失败，请手动复制",
-  backTitle: "备份", copyBack: "复制备份码", withPic: "连图一起转发", send: "转发", shareFail: "转发失败", mailTitle: "换卡匹配备份码", never: "未备份", changed: "有改动，还未备份", safe: "已备份",
+  backTitle: "备份", copyBack: "复制备份码", savePic: "下载图片记录", withPic: "连图一起转发", noShare: "这个浏览器不能转发", send: "转发", shareFail: "转发失败", mailTitle: "换卡匹配备份码", never: "未备份", changed: "有改动，还未备份", safe: "已备份",
   restTitle: "恢复", restPh: "粘贴备份码", restore: "恢复", badBack: "备份码错误", isTrade: "这是换卡链接",
   restAsk: "用备份的 {b} 种卡，替换现在的 {a} 种？", replace: "替换", restored: "已恢复",
   noSave: "浏览器无保存权限，请先复制备份码", corrupt: "数据损坏无法读取，请用备份码恢复",

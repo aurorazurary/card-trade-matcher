@@ -54,7 +54,6 @@ function alone(work) {
 
 var tab = "cards", query = "", typed = "", // what is being searched, and what is in the box
    rarity = "all", status = "all";
-var toShare = null; // what the share menu will get
 var deal = null, editing = false, pick = { give: [], get: [] }, partner = ""; // 换卡单 being viewed or made
 var fill = null; // another person's cards being tapped in: { nick, state, mode: 2 spare / 1 needs, all, old }
 var current = null, linkError = "", pending = null, draft = { paste: "", restore: "" };
@@ -477,6 +476,17 @@ function openTrade(text) {
 }
 
 // ---- Share & backup
+function sendShare(url) {
+  var code = backup();
+  navigator.share({ files: shareFiles(url), title: mailTitle(), text: mailBody() }).then(function () {
+    fresh(); S.backup = code; save(); if ($("#sheet").open) $("#sheet").close(); render();
+  }, function (e) {
+    if (e.name === "AbortError" || e.name === "InvalidStateError") return; // they closed the menu, or it is already open
+    if (e.name === "NotAllowedError" && !$("#sheet").open) { // the picture took too long after the tap, so it needs one more
+      showPicture(Promise.resolve(url), mailTitle(), "huanka-" + today(), function () { return '<button class="btn" data-act="sharenow">' + t("send") + "</button>"; });
+    } else toast(t("shareFail"));
+  });
+}
 function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S, S.nick, ""); }
 function backup() { return L.backupCode(S, S.nick, ""); }
 // which stage a backup is from: the date and how many different cards
@@ -489,15 +499,27 @@ function shareFiles(url) {
   for (var i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
   return [new File([b], "huanka-" + today() + ".png", { type: "image/png" }), new File([mailBody()], "beifen-" + today() + ".txt", { type: "text/plain" })];
 }
+// The picture is drawn as soon as 分享与备份 opens: phones only open the share menu straight after a tap
+var mine = { key: "", url: "", wait: null };
+function prepMine() {
+  var key = today() + S.have.join();
+  if (mine.key !== key || !mine.wait) {
+    var m = mine = { key: key, url: "", wait: null };
+    m.wait = drawMine().then(function (url) { m.url = url; return url; });
+    m.wait.catch(function () { m.wait = null; });
+  }
+  return mine;
+}
 function canShare(files) { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: files })); } catch (e) { return false; } }
 function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
 function shareView() {
+  if (kinds(S)) setTimeout(prepMine, 0);
   return '<div class="two"><div class="stack"><section class="panel" id="linkbox"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label>' +
     '<textarea id="link" readonly aria-label="' + t("linkTitle") + '">' + esc(tradeLink()) + '</textarea><div><button class="btn" data-act="copylink">' + t("copyLink") + "</button></div>" +
     "</section>" +
     "</div>" +
     '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
-    '</textarea><div class="row"><button class="btn" data-act="copyback">' + t("copyBack") + "</button>" + (kinds(S) ? '<button class="btn alt" data-act="sharepic">' + t("withPic") + "</button>" : "") + "</div></section>" +
+    '</textarea><div class="row"><button class="btn" data-act="copyback">' + t("copyBack") + "</button>" + (kinds(S) ? '<button class="btn alt" data-act="savepic">' + t("savePic") + '</button><button class="btn alt" data-act="sharepic">' + t("withPic") + "</button>" : "") + "</div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
     (pending ? '<p class="note middle">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row middle"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
       : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section>" +
@@ -677,19 +699,20 @@ var acts = {
   flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); startPick(p); render(); },
   picture: function () { showPicture(drawDeal(), t("deal"), "huanka-" + saved(deal).date); },
   offerpic: function () { showPicture(drawOffer(), t("offerTitle"), "huanka-" + today()); },
-  // the picture first, then a second tap to send: phones only open the share menu straight after a tap
+  savepic: function () {
+    prepMine().wait.then(function (url) {
+      var file = "huanka-" + today();
+      if (/MicroMessenger/i.test(navigator.userAgent)) { showPicture(Promise.resolve(url), mailTitle(), file); return; } // WeChat blocks downloads; hold the picture to save it
+      var a = document.createElement("a");
+      a.href = url; a.download = file + ".png"; document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function () { toast(t("noPicture")); });
+  },
   sharepic: function () {
-    showPicture(drawMine(), mailTitle(), "huanka-" + today(), function (url) {
-      toShare = { files: shareFiles(url), code: backup(), title: mailTitle(), text: mailBody() };
-      return canShare(toShare.files) ? '<button class="btn" data-act="sharenow">' + t("send") + "</button>" : "";
-    });
+    if (!canShare(shareFiles("data:,AAAA"))) { toast(t("noShare")); return; }
+    var m = prepMine();
+    if (m.url) sendShare(m.url); else m.wait.then(sendShare, function () { toast(t("noPicture")); });
   },
-  sharenow: function () {
-    var s = toShare;
-    navigator.share({ files: s.files, title: s.title, text: s.text }).then(function () {
-      fresh(); S.backup = s.code; save(); $("#sheet").close(); render();
-    }, function (e) { if (e.name !== "AbortError") toast(t("shareFail")); }); // AbortError = they closed the menu
-  },
+  sharenow: function () { sendShare(mine.url); },
   copylink: function () { copy(tradeLink(), function () { toast(t("copied")); }); },
   copyback: function () { var b = backup(); copy(b, function () { S.backup = b; save(); render(); toast(t("copied")); }); },
   restore: function () {
