@@ -54,6 +54,7 @@ function alone(work) {
 
 var tab = "cards", query = "", typed = "", // what is being searched, and what is in the box
    rarity = "all", status = "all";
+var toShare = null; // what the share menu will get
 var deal = null, editing = false, pick = { give: [], get: [] }, partner = ""; // 换卡单 being viewed or made
 var fill = null; // another person's cards being tapped in: { nick, state, mode: 2 spare / 1 needs, all, old }
 var current = null, linkError = "", pending = null, draft = { paste: "", restore: "" };
@@ -374,16 +375,17 @@ function drawCards(title, date, sides) {
       s[1].forEach(function (i, k) {
         var px = 28 + (k % per) * (cw + gap), py = y + Math.floor(k / per) * rh;
         g.drawImage(im[i], px, py, cw, ch);
-        g.textAlign = "center"; g.fillStyle = "#17302c"; g.font = (many ? 11 : 15) + "px" + f; g.fillText(CARDS[i].n + "号 " + name(CARDS[i]), px + cw / 2, py + ch + (many ? 15 : 20), cw + gap - 4);
+        g.textAlign = "center"; g.fillStyle = "#17302c"; g.font = (many ? 11 : 15) + "px" + f; g.fillText(CARDS[i].n + "号 " + name(CARDS[i]) + (s[2] ? " ×" + S.have[i] : ""), px + cw / 2, py + ch + (many ? 15 : 20), cw + gap - 4);
       });
       y += rows(s[1]) * rh + 22;
     });
     return c.toDataURL("image/png");
   });
 }
-function showPicture(drawn, label, file) {
+function showPicture(drawn, label, file, extra) {
   drawn.then(function (url) {
-    bigSheet(label, '<img class="full" src="' + url + '" alt="' + esc(label) + '"><div class="row"><a class="btn" download="' + file + '.png" href="' + url + '">' + t("download") + '</a><button class="btn alt" data-act="close">' + t("close") + "</button></div>");
+    var more = extra ? extra(url) : "";
+    bigSheet(label, '<img class="full" src="' + url + '" alt="' + esc(label) + '"><div class="row">' + more + '<a class="btn' + (more ? " alt" : "") + '" download="' + file + '.png" href="' + url + '">' + t("download") + '</a><button class="btn alt" data-act="close">' + t("close") + "</button></div>");
   }).catch(function () { toast(t("noPicture")); });
 }
 // ---- 帮对方填
@@ -470,9 +472,20 @@ function openTrade(text) {
 // ---- Share & backup
 function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S, S.nick, ""); }
 function backup() { return L.backupCode(S, S.nick, ""); }
+// which stage a backup is from: the date and how many different cards
+function mailTitle() { return t("mailTitle") + " " + today() + "（" + kinds(S) + "/" + N + "）"; }
+function mailBody() { return backup() + "\r\n\r\n" + location.href.split("#")[0]; }
+function drawMine() { return drawCards(kinds(S) + " / " + N, today(), [[t("owned") + "（" + sum(S.have) + "）", CARDS.map(function (_, i) { return i; }).filter(have), true]]); }
+// The picture and the code as files for the phone's share menu. The code is a file too, because some apps drop the text
+function shareFiles(url) {
+  var raw = atob(url.split(",")[1]), b = new Uint8Array(raw.length);
+  for (var i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
+  return [new File([b], "huanka-" + today() + ".png", { type: "image/png" }), new File([mailBody()], "beifen-" + today() + ".txt", { type: "text/plain" })];
+}
+function canShare(files) { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: files })); } catch (e) { return false; } }
 // Opens the person's own email app with the code filled in; nothing is sent from this page
 function mailLink() {
-  return "mailto:" + encodeURIComponent(S.email.trim()).replace(/%40/g, "@") + "?subject=" + encodeURIComponent(t("mailTitle") + " " + today()) + "&body=" + encodeURIComponent(backup() + "\r\n\r\n" + location.href.split("#")[0]);
+  return "mailto:" + encodeURIComponent(S.email.trim()).replace(/%40/g, "@") + "?subject=" + encodeURIComponent(mailTitle()) + "&body=" + encodeURIComponent(mailBody());
 }
 function badMail() { return S.email.trim() && !/^[^\s@,;?&]+@[^\s@,;?&]+\.[^\s@,;?&]+$/.test(S.email.trim()); }
 function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
@@ -482,7 +495,7 @@ function shareView() {
     "</section>" +
     "</div>" +
     '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
-    '</textarea><label>' + t("email") + '<input id="email" type="email" autocomplete="email" maxlength="100" value="' + esc(S.email) + '"></label><div class="row"><button class="btn" data-act="copyback">' + t("copyBack") + '</button><a class="btn alt" id="mail" href="' + esc(mailLink()) + '">' + t("sendMail") + "</a></div></section>" +
+    '</textarea><label>' + t("email") + '<input id="email" type="email" autocomplete="email" maxlength="100" value="' + esc(S.email) + '"></label><div class="row"><button class="btn" data-act="copyback">' + t("copyBack") + '</button><a class="btn alt" id="mail" href="' + esc(mailLink()) + '">' + t("sendMail") + "</a>" + (kinds(S) ? '<button class="btn alt" data-act="sharepic">' + t("withPic") + "</button>" : "") + "</div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
     (pending ? '<p class="note middle">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row middle"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
       : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section>" +
@@ -666,6 +679,19 @@ var acts = {
   flip: function () { fresh(); var p = saved(deal); p.mine = !p.mine; save(); startPick(p); render(); },
   picture: function () { showPicture(drawDeal(), t("deal"), "huanka-" + saved(deal).date); },
   offerpic: function () { showPicture(drawOffer(), t("offerTitle"), "huanka-" + today()); },
+  // the picture first, then a second tap to send: phones only open the share menu straight after a tap
+  sharepic: function () {
+    showPicture(drawMine(), mailTitle(), "huanka-" + today(), function (url) {
+      toShare = { files: shareFiles(url), code: backup(), title: mailTitle(), text: mailBody() };
+      return canShare(toShare.files) ? '<button class="btn" data-act="sharenow">' + t("send") + "</button>" : "";
+    });
+  },
+  sharenow: function () {
+    var s = toShare;
+    navigator.share({ files: s.files, title: s.title, text: s.text }).then(function () {
+      fresh(); S.backup = s.code; save(); $("#sheet").close(); render();
+    }, function (e) { if (e.name !== "AbortError") toast(t("shareFail")); }); // AbortError = they closed the menu
+  },
   copylink: function () { copy(tradeLink(), function () { toast(t("copied")); }); },
   copyback: function () { var b = backup(); copy(b, function () { S.backup = b; save(); render(); toast(t("copied")); }); },
   restore: function () {
