@@ -397,7 +397,7 @@ function fillList() {
 function fillGrid() {
   var l = fillList(), poster = l.length === N, last = "";
   return l.length ? '<div class="mini pick' + (poster ? " poster" : "") + '">' + l.map(function (i) {
-    var c = CARDS[i], line = poster && c.g !== last ? '<h3 class="line">' + t(c.g) + " · " + t(L.TIER[c.g]) + "</h3>" : "";
+    var c = CARDS[i], k = L.TIER[c.g], line = !poster || c.g === last ? "" : k === L.TIER[last] ? '<div class="line"></div>' : '<h3 class="line">' + t(k) + "</h3>"; // a new poster section starts a new line
     last = c.g;
     return line + '<button class="' + c.g + '" data-fill="' + i + '" aria-pressed="' + (fill.state[i] === fill.mode) + '"><img src="' + pic(c) + '" alt="" loading="lazy">' + (poster ? "" : tag(c)) + "<span>" + esc(name(c)) + "</span></button>";
   }).join("") + "</div>" : '<p class="empty">' + t(fill.q ? "none" : "nobody") + "</p>";
@@ -411,7 +411,7 @@ function fillModes() {
 function fillView() {
   return '<div class="stack"><section class="panel"><h2>' + t("fillStart") + "</h2><label>" + t("theirNick") + '<input id="fillnick" maxlength="30" value="' + esc(fill.nick) + '"></label></section>' +
     '<div class="tools"><div class="chips modes">' + fillModes() + '</div><input type="search" id="fillq" placeholder="' + t("search") + '" aria-label="' + t("search") + '" value="' + esc(fill.q) + '" autocomplete="off"></div>' +
-    '<div class="row" style="justify-content:end"><button class="quiet" data-act="fillall">' + t(fill.all ? "onlyMine" : "showAll") + "</button></div>" +
+    '<div class="row" style="justify-content:end"><button class="quiet" data-act="fillall">' + t(!fill.all ? "showAll" : fill.mode === 2 ? "onlyMine" : "onlySpare") + "</button></div>" +
     '<div id="fillgrid">' + fillGrid() + '</div><div class="dock"><button class="btn alt" data-act="fillcancel">' + t("cancel") + '</button><button class="btn" data-act="filldone">' + t("fillDone") + "</button></div></div>";
 }
 function startFill(p) { // p = a person already filled in, to correct them
