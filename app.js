@@ -418,7 +418,7 @@ function fillView() {
 }
 function startFill(p) { // p = a person already filled in, to correct them
   var r = p && L.readTrade(p.code, N);
-  fill = { nick: r ? r.nick : "", state: r ? r.state : zeros(), mode: 2, all: true, q: "", old: p ? p.code : null };
+  fill = { nick: r ? r.nick : "", state: r ? r.state : zeros(), was: zeros(), mode: 2, all: true, q: "", old: p ? p.code : null };
   tab = "match"; render(); scrollTo(0, 0);
 }
 function filledBy(code) { return S.people.filter(function (p) { return p.code === code && p.filled; })[0]; }
@@ -723,8 +723,9 @@ document.addEventListener("click", function (e) {
   }
   else if (d.mode) { fill.mode = +d.mode; render(); }
   else if (d.fill) {
-    var on = fill.state[+d.fill] !== fill.mode;
-    fill.state[+d.fill] = on ? fill.mode : 0;
+    var n = +d.fill, on = fill.state[n] !== fill.mode, before = on ? fill.state[n] : 0;
+    fill.state[n] = on ? fill.mode : fill.was[n]; // a card is on one side only; unticking puts it back on the side it came from
+    fill.was[n] = before;
     b.setAttribute("aria-pressed", on); $(".modes").innerHTML = fillModes();
   }
   else if (d.pick) {
