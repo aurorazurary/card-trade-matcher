@@ -351,13 +351,13 @@ function offerLists() {
 }
 function drawOffer() {
   var o = offerLists(), me = S.nick.trim();
-  return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give, "plain"], [t("want", { n: o.get.length }), o.get, "plain"]]);
+  return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give], [t("want", { n: o.get.length }), o.get]]);
 }
-// each side is [heading, cards, look]: look = "count" shows how many I own, "plain" only the cards, nothing = names
+// each side is [heading, cards, "count" to show how many I own]
 function drawCards(title, date, sides) {
   sides = sides.filter(function (s) { return s[1].length; });
   // long lists get smaller cards, so the picture stays a size people can open
-  var many = sides.some(function (s) { return s[1].length > 20; }), W = 720, per = many ? 8 : 5, gap = many ? 8 : 16, cw = many ? 76 : 120, ch = Math.round(cw * 1.36), rh = ch + (sides[0] && sides[0][2] ? gap : many ? 26 : 36);
+  var many = sides.some(function (s) { return s[1].length > 20; }), W = 720, per = many ? 8 : 5, gap = many ? 8 : 16, cw = many ? 76 : 120, ch = Math.round(cw * 1.36), rh = ch + gap;
   var rows = function (l) { return Math.ceil(l.length / per); };
   var H = 110 + sides.reduce(function (h, s) { return h + 70 + rows(s[1]) * rh; }, 0);
   return Promise.all(sides.reduce(function (l, s) { return l.concat(s[1]); }, []).map(function (i) {
@@ -376,14 +376,11 @@ function drawCards(title, date, sides) {
         var px = 28 + (k % per) * (cw + gap), py = y + Math.floor(k / per) * rh;
         g.drawImage(im[i], px, py, cw, ch);
         g.textAlign = "center";
-        if (s[2] === "plain") return;
         if (s[2]) { // how many I own, on the card like 可换
           var bh = many ? 28 : 38;
           g.fillStyle = "rgba(245, 252, 248, .86)"; g.fillRect(px, py + ch - bh, cw, bh);
           g.fillStyle = "#073130"; g.font = "700 " + (many ? 22 : 30) + "px" + f; g.fillText(S.have[i], px + cw / 2, py + ch - (many ? 6 : 8));
-          return;
         }
-        g.fillStyle = "#17302c"; g.font = (many ? 12 : 16) + "px" + f; g.fillText(name(CARDS[i]), px + cw / 2, py + ch + (many ? 15 : 20), cw + gap - 4);
       });
       y += rows(s[1]) * rh + 22;
     });
