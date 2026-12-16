@@ -351,8 +351,9 @@ function offerLists() {
 }
 function drawOffer() {
   var o = offerLists(), me = S.nick.trim();
-  return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give], [t("want", { n: o.get.length }), o.get]]);
+  return drawCards(o.them ? (me || t("me")) + " ⇄ " + o.them : me || t("offerTitle"), today(), [[t("canGive", { n: o.give.length }), o.give, "plain"], [t("want", { n: o.get.length }), o.get, "plain"]]);
 }
+// each side is [heading, cards, look]: look = "count" shows how many I own, "plain" only the cards, nothing = names
 function drawCards(title, date, sides) {
   sides = sides.filter(function (s) { return s[1].length; });
   // long lists get smaller cards, so the picture stays a size people can open
@@ -375,6 +376,7 @@ function drawCards(title, date, sides) {
         var px = 28 + (k % per) * (cw + gap), py = y + Math.floor(k / per) * rh;
         g.drawImage(im[i], px, py, cw, ch);
         g.textAlign = "center";
+        if (s[2] === "plain") return;
         if (s[2]) { // how many I own, on the card like 可换
           var bh = many ? 28 : 38;
           g.fillStyle = "rgba(245, 252, 248, .86)"; g.fillRect(px, py + ch - bh, cw, bh);
@@ -492,7 +494,7 @@ function backup() { return L.backupCode(S, S.nick, ""); }
 // which stage a backup is from: the date and how many different cards
 function mailTitle() { return t("mailTitle") + " " + today() + "（" + kinds(S) + "/" + N + "）"; }
 function mailBody() { return backup() + "\r\n\r\n" + location.href.split("#")[0]; }
-function drawMine() { return drawCards(kinds(S) + " / " + N, today(), [[t("owned") + "（" + sum(S.have) + "）", CARDS.map(function (_, i) { return i; }).filter(have), true]]); }
+function drawMine() { return drawCards(kinds(S) + " / " + N, today(), [[t("owned") + "（" + sum(S.have) + "）", CARDS.map(function (_, i) { return i; }).filter(have), "count"]]); }
 // The picture and the code as files for the phone's share menu. The code is a file too, because some apps drop the text
 function shareFiles(url) {
   var raw = atob(url.split(",")[1]), b = new Uint8Array(raw.length);
