@@ -5,7 +5,7 @@ var TEXT = {
   search: "搜索", all: "全部", top: "高卡位", rare: "中卡位", common: "普卡",
   owned: "已有", missing: "缺少", spare: "可换", none: "无匹配结果",
   zoomTip: "两指捏合可以缩放", reset: "清空", resetAsk: "清空全部记录？", resetSafe: "可以在「分享与备份」找回", oldTitle: "清空前的记录", kinds: "{n} 种",
-  edit: "修改", forTrade: "用于交换",
+  edit: "修改", forTrade: "用于交换", history: "历史记录", noHistory: "暂无记录",
   close: "关闭", cancel: "取消", remove: "删除",
 
   pasteTitle: "粘贴链接", compare: "打开", badLink: "链接不完整", isBackup: "这是备份码，请确认使用的是换卡链接",

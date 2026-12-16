@@ -9,7 +9,7 @@ function ones() { return CARDS.map(function () { return 1; }); }
 function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
 var corrupt = false, saveFailed = false;
 function load() {
-  var d = { have: zeros(), keep: ones(), nick: "", people: [], deals: [], unread: [], used: [], old: [], backup: "", guided: false };
+  var d = { have: zeros(), keep: ones(), nick: "", people: [], deals: [], unread: [], used: [], old: [], log: {}, backup: "", guided: false };
   var raw = null;
   // the old version's data is only read, never changed, so it stays as a spare copy
   try { raw = localStorage.getItem(KEY) || localStorage.getItem(OLD); } catch (e) { saveFailed = true; }
@@ -29,6 +29,11 @@ function load() {
     // ids of every 换卡单 already counted, kept even if it's removed from the list, so its link can't count twice
     d.used = Array.isArray(s.used) ? s.used.filter(function (x) { return typeof x === "string"; }) : d.deals.filter(function (p) { return p.done; }).map(function (p) { return idOf(p.code); });
     // copies from before each reset or restore, newest first
+    // what changed on each card, newest first: [time, from, to, why]
+    if (s.log && typeof s.log === "object") CARDS.forEach(function (_, i) {
+      var l = Array.isArray(s.log[i]) ? s.log[i].filter(function (x) { return Array.isArray(x) && Number.isFinite(x[0]) && count(x[1]) === x[1] && count(x[2]) === x[2]; }) : [];
+      if (l.length) d.log[i] = l;
+    });
     if (Array.isArray(s.old)) d.old = s.old.filter(function (o) {
       return o && Number.isFinite(o.at) && [o.have, o.keep].every(function (l) { return Array.isArray(l) && l.length === N && l.every(function (v) { return count(v) === v; }); });
     });
@@ -92,12 +97,29 @@ function copy(text, done) {
   }
   if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
 }
+// ---- history of each card
+var LOGS = 8, WHY = { deal: "deal", back: "takeBack", reset: "reset", restore: "restore" };
+function note(i, from, to, why) {
+  if (from === to) return;
+  var l = S.log[i] || [], a = l[0], now = Date.now();
+  if (!why && a && !a[3] && now - a[0] < 60000) { // taps close together are one change; back to the start is none
+    if (a[1] === to) l.shift(); else { a[0] = now; a[2] = to; }
+  } else l.unshift([now, from, to, why || ""]);
+  if (l.length) S.log[i] = l.slice(0, LOGS); else delete S.log[i];
+}
+function noteAll(before, why) { before.forEach(function (v, i) { note(i, v, S.have[i], why); }); }
+function logHtml(i) {
+  var l = S.log[i] || [];
+  return '<div class="log"><b>' + t("history") + "</b>" + (l.length ? l.map(function (x) {
+    return "<p><span>" + when(x[0]) + "</span><b>" + x[1] + " → " + x[2] + "</b><span>" + (WHY[x[3]] ? t(WHY[x[3]]) : "") + "</span></p>";
+  }).join("") : '<p class="muted">' + t("noHistory") + "</p>") + "</div>";
+}
 function change(i, by) {
   fresh();
   var before = S.have[i], v = count(Math.max(0, before + by));
   if (v === before) return;
   if (!before) S.keep[i] = 1;
-  S.have[i] = v; save(); refresh();
+  S.have[i] = v; note(i, before, v); save(); refresh();
 }
 function changeTrade(i, by) { // how many of this card can be traded, up to all of them
   fresh();
@@ -207,7 +229,7 @@ function sheet(i) {
   var note = d.contains($("#toast")) ? $("#toast") : null;
   function btn(by, off) { return '<button data-trade="' + by + '" aria-label="' + t("forTrade") + " " + by + '"' + (off ? " disabled" : "") + ">" + (by > 0 ? "+" : "−") + "</button>"; }
   d.dataset.i = i; d.className = "small"; d.setAttribute("aria-label", name(CARDS[i]));
-  d.innerHTML = '<div class="step"><span>' + t("forTrade") + "</span>" + btn(-1, !n) + "<b>" + n + "</b>" + btn(1, n >= S.have[i]) + "</div>";
+  d.innerHTML = '<div class="step"><span>' + t("forTrade") + "</span>" + btn(-1, !n) + "<b>" + n + "</b>" + btn(1, n >= S.have[i]) + "</div>" + logHtml(i);
   if (note) d.appendChild(note);
   if (!d.open) {
     d.showModal();
@@ -539,7 +561,8 @@ function when(at) {
 function applyBackup(b) {
   fresh();
   setAside();
-  S.have = b.have; S.keep = b.keep; S.nick = b.nick || S.nick; S.backup = backup();
+  var was = S.have;
+  S.have = b.have; S.keep = b.keep; noteAll(was, "restore"); S.nick = b.nick || S.nick; S.backup = backup();
   pending = null; draft.restore = ""; save(); render();
   toast(t("restored"));
 }
@@ -621,7 +644,8 @@ var acts = {
     alone(function () {
       fresh();
       setAside();
-      S.have = zeros(); S.keep = ones(); save(); render();
+      var was = S.have;
+      S.have = zeros(); S.keep = ones(); noteAll(was, "reset"); save(); render();
     });
   },
   close: function () { $("#sheet").close(); },
@@ -670,11 +694,11 @@ var acts = {
       if (!p) { render(); return; }
       if (p.done) { render(); toast(t("alreadyDone")); return; }
       if (dealInfo(p).open) { render(); return; }
-      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.have, k = S.keep, off = p.off;
+      var x = dealInfo(p), r = L.applyDeal(S, x.give, x.get), a = S.have, k = S.keep, off = p.off, log = JSON.stringify(S.log);
       if (r.lack) { render(); toast(t("invalid")); return; }
-      S.have = r.have; S.keep = r.keep; p.done = true; p.off = false; S.used.push(x.id);
+      S.have = r.have; S.keep = r.keep; p.done = true; p.off = false; S.used.push(x.id); noteAll(a, "deal");
       save();
-      if (saveFailed) { S.have = a; S.keep = k; p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
+      if (saveFailed) { S.have = a; S.keep = k; S.log = JSON.parse(log); p.done = false; p.off = off; S.used.pop(); render(); toast(t("notSaved")); return; }
       render();
     });
   },
@@ -687,11 +711,11 @@ var acts = {
       if (!p || !p.done) { render(); return; }
       var x = dealInfo(p), used = S.used, at = used.indexOf(x.id), later = [];
       S.deals.forEach(function (o) { if (o !== p && o.done && used.indexOf(idOf(o.code)) > at) later = later.concat(dealInfo(o).give); });
-      var r = L.undoDeal(S, x.give, x.get, later), a = S.have;
+      var r = L.undoDeal(S, x.give, x.get, later), a = S.have, log = JSON.stringify(S.log);
       if (r.stuck) { render(); toast(t("stuck", { c: names(r.stuck) })); return; }
       function put(h, done, u) { S.have = h; S.used = u; if (saved(code)) { saved(code).done = done; saved(code).off = !done; } }
-      put(r.have, false, used.filter(function (u) { return u !== x.id; })); save();
-      if (saveFailed) { put(a, true, used); render(); toast(t("notSaved")); return; }
+      put(r.have, false, used.filter(function (u) { return u !== x.id; })); noteAll(a, "back"); save();
+      if (saveFailed) { put(a, true, used); S.log = JSON.parse(log); render(); toast(t("notSaved")); return; }
       render();
     });
   },
@@ -771,7 +795,8 @@ document.addEventListener("click", function (e) {
     var o = S.old.filter(function (x) { return x.at === +d.old; })[0];
     if (!o) { render(); return; }
     setAside();
-    S.have = o.have.slice(); S.keep = o.keep.slice(); save(); render(); toast(t("restored"));
+    var was = S.have;
+    S.have = o.have.slice(); S.keep = o.keep.slice(); noteAll(was, "restore"); save(); render(); toast(t("restored"));
   });
   else if (d.person) openTrade(S.people[+d.person].code);
   else if (d.drop) {
