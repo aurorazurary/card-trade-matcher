@@ -9,7 +9,7 @@ function ones() { return CARDS.map(function () { return 1; }); }
 function count(v) { return Number.isInteger(v) && v >= 0 ? Math.min(v, L.MAX) : 0; }
 var corrupt = false, saveFailed = false;
 function load() {
-  var d = { have: zeros(), keep: ones(), nick: "", people: [], deals: [], unread: [], used: [], old: [], backup: "", guided: false };
+  var d = { have: zeros(), keep: ones(), nick: "", email: "", people: [], deals: [], unread: [], used: [], old: [], backup: "", guided: false };
   var raw = null;
   // the old version's data is only read, never changed, so it stays as a spare copy
   try { raw = localStorage.getItem(KEY) || localStorage.getItem(OLD); } catch (e) { saveFailed = true; }
@@ -19,7 +19,7 @@ function load() {
     if (!s.have) Object.assign(s, L.fromOld(zeros().map(function (_, i) { return count(s.in[i]); }), zeros().map(function (_, i) { return count(s.out[i]); })));
     d.have = d.have.map(function (_, i) { return count(s.have[i]); });
     d.keep = d.keep.map(function (_, i) { return count(s.keep[i]); });
-    ["nick", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
+    ["nick", "email", "backup"].forEach(function (k) { if (typeof s[k] === "string") d[k] = s[k]; });
     d.guided = !!s.guided;
     if (Array.isArray(s.people)) d.people = s.people.filter(function (p) { return p && L.readTrade(p.code, N); });
     // 换卡单 this version can't read (made by a newer one) are kept aside, not deleted
@@ -81,14 +81,14 @@ function toast(text, ms) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(function () { el.classList.remove("show"); }, ms || 2000);
 }
-function copy(text, done) {
+function copy(text, done, quiet) {
   function fallback() {
     var a = document.createElement("textarea"), ok = false;
     a.value = text; a.style.position = "fixed"; a.style.opacity = 0;
     document.body.appendChild(a); a.select();
     try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
     a.remove();
-    if (ok) done(); else toast(t("copyFail"));
+    if (ok) done(); else if (!quiet) toast(t("copyFail"));
   }
   if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
 }
@@ -470,6 +470,11 @@ function openTrade(text) {
 // ---- Share & backup
 function tradeLink() { return location.href.split("#")[0] + "#" + L.tradeCode(S, S.nick, ""); }
 function backup() { return L.backupCode(S, S.nick, ""); }
+// Opens the person's own email app with the code filled in; nothing is sent from this page
+function mailLink() {
+  return "mailto:" + encodeURIComponent(S.email.trim()).replace(/%40/g, "@") + "?subject=" + encodeURIComponent(t("mailTitle") + " " + today()) + "&body=" + encodeURIComponent(backup() + "\r\n\r\n" + location.href.split("#")[0]);
+}
+function badMail() { return S.email.trim() && !/^[^\s@,;?&]+@[^\s@,;?&]+\.[^\s@,;?&]+$/.test(S.email.trim()); }
 function backState() { return !S.backup ? "never" : S.backup === backup() ? "safe" : "changed"; }
 function shareView() {
   return '<div class="two"><div class="stack"><section class="panel" id="linkbox"><h2>' + t("linkTitle") + "</h2><label>" + t("nick") + '<input id="nick" maxlength="30" value="' + esc(S.nick) + '"></label>' +
@@ -477,7 +482,7 @@ function shareView() {
     "</section>" +
     "</div>" +
     '<div class="stack"><section class="panel" id="backbox"><h2>' + t("backTitle") + '</h2><p><span class="tag" id="backstate">' + t(backState()) + '</span></p><textarea id="back" readonly aria-label="' + t("backTitle") + '">' + esc(backup()) +
-    '</textarea><div><button class="btn" data-act="copyback">' + t("copyBack") + "</button></div></section>" +
+    '</textarea><label>' + t("email") + '<input id="email" type="email" autocomplete="email" maxlength="100" value="' + esc(S.email) + '"></label><div class="row"><button class="btn" data-act="copyback">' + t("copyBack") + '</button><a class="btn alt" id="mail" href="' + esc(mailLink()) + '">' + t("sendMail") + "</a></div></section>" +
     '<section class="panel"><h2>' + t("restTitle") + '</h2><textarea id="restore" aria-label="' + t("restPh") + '" placeholder="' + t("restPh") + '">' + esc(draft.restore) + "</textarea>" +
     (pending ? '<p class="note middle">' + t("restAsk", { a: kinds(S), b: kinds(pending) }) + '</p><div class="row middle"><button class="btn" data-act="replace">' + t("replace") + '</button><button class="btn alt" data-act="cancel">' + t("cancel") + "</button></div>"
       : '<div><button class="btn alt" data-act="restore">' + t("restore") + "</button></div>") + "</section>" +
@@ -727,6 +732,11 @@ document.addEventListener("click", function (e) {
     S.people.splice(+d.drop, 1); save(); render();
   }
 });
+document.addEventListener("click", function (e) { // the code is copied too, in case no email app opens
+  if (!e.target.closest("#mail")) return;
+  if (badMail()) { e.preventDefault(); toast(t("mailBad")); return; }
+  var b = backup(); copy(b, function () { S.backup = b; save(); render(); }, true);
+});
 document.addEventListener("click", function (e) { // tapping the search bar always starts a new search
   if (e.target.id === "q") { e.target.value = query = typed = ""; showGrid(); searchUp(); }
   else if (e.target.id === "fillq") { e.target.value = fill.q = ""; $("#fillgrid").innerHTML = fillGrid(); }
@@ -748,9 +758,9 @@ document.addEventListener("input", function (e) {
   else if (id === "paste" || id === "restore") draft[id] = e.target.value;
   else if (id === "mynick") { S.nick = e.target.value; save(); }
   else if (id === "partner") partner = e.target.value;
-  else if (id === "nick") {
-    S.nick = e.target.value; save();
-    $("#link").value = tradeLink(); $("#back").value = backup(); $("#backstate").textContent = t(backState());
+  else if (id === "nick" || id === "email") {
+    S[id] = e.target.value; save();
+    $("#link").value = tradeLink(); $("#back").value = backup(); $("#mail").href = mailLink(); $("#backstate").textContent = t(backState());
   }
 });
 $("#sheet").addEventListener("close", function () { document.body.appendChild($("#toast")); });
